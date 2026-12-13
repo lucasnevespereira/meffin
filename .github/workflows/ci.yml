@@ -58,8 +58,9 @@ jobs:
         image: postgres:16-alpine
         env:
           POSTGRES_USER: meffin
-          POSTGRES_PASSWORD: meffin
           POSTGRES_DB: meffin
+          # No password: the container lives for one job, and secret scanners flag one.
+          POSTGRES_HOST_AUTH_METHOD: trust
         ports:
           - 5432:5432
         options: >-
@@ -68,8 +69,8 @@ jobs:
           --health-timeout 3s
           --health-retries 10
     env:
-      DATABASE_URL: postgresql://meffin:meffin@localhost:5432/meffin
-      MEFFIN_INTEGRATION_DATABASE_URL: postgresql://meffin:meffin@localhost:5432/meffin
+      DATABASE_URL: postgresql://meffin@localhost:5432/meffin
+      MEFFIN_INTEGRATION_DATABASE_URL: postgresql://meffin@localhost:5432/meffin
     steps:
       - uses: actions/checkout@v4
 
