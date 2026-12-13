@@ -15,14 +15,14 @@ help:
 
 db:
 	@echo "🐘 Starting PostgreSQL database..."
-	@docker-compose up -d postgres
+	@docker compose up -d postgres
 
 # One-time setup for contributors
 setup: db
 	@echo "📦 Installing dependencies..."
 	@pnpm install --frozen-lockfile
 	@echo "🔄 Setting up database schema..."
-	@pnpm exec drizzle-kit migrate
+	@pnpm run db:migrate
 	@echo "✅ Setup complete!"
 
 # Development server (always runs setup to ensure everything works)
@@ -31,19 +31,23 @@ dev: setup
 	@pnpm run dev
 
 
+migrate:
+	@echo "🧬 Generating a migration from schema changes..."
+	@pnpm run db:generate
+
 seed:
 	@echo "🌱 Seeding example transactions..."
 	@pnpm run seed:demo
 
 build:
 	@echo "🏗️  Building for production..."
-	@pnpm exec drizzle-kit migrate && pnpm run build
+	@pnpm run build
 
 clean:
 	@echo "🧹 Cleaning up..."
 	@rm -rf .next node_modules
-	@docker-compose down -v
+	@docker compose down -v
 
 down:
 	@echo "🛑 Stopping all services..."
-	@docker-compose down
+	@docker compose down
