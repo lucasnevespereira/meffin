@@ -22,7 +22,7 @@ setup: db
 	@echo "📦 Installing dependencies..."
 	@pnpm install --frozen-lockfile
 	@echo "🔄 Setting up database schema..."
-	@pnpm exec drizzle-kit migrate
+	@pnpm run db:migrate
 	@echo "✅ Setup complete!"
 
 # Development server (always runs setup to ensure everything works)
@@ -41,7 +41,7 @@ seed:
 
 build:
 	@echo "🏗️  Building for production..."
-	@pnpm exec drizzle-kit migrate && pnpm run build
+	@pnpm run build
 
 clean:
 	@echo "🧹 Cleaning up..."
