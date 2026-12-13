@@ -333,7 +333,7 @@ export default {
   transaction_recurring_annual: "Annual",
   transaction_private: "Private transaction",
   transaction_private_description:
-    'Only you can see the details of this transaction. Your partner will see "Private transaction".',
+    'Hidden from your partner, and left out of their totals.',
   transaction_private_placeholder: "Private transaction",
   transaction_private_category: "Private category",
   transaction_month_of_year: "Month of Year",
