@@ -71,5 +71,27 @@ describe.skipIf(!process.env.MEFFIN_INTEGRATION_DATABASE_URL)(
       expect(expenses).toHaveLength(1);
       expect(item.transactionId).toBe(expenses[0].id);
     });
+
+    it("dates the expense on the user's own calendar day", async () => {
+      const call = (body: object) => post(
+        new NextRequest(`http://localhost/api/lists/${listId}/items/${itemId}/check`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+        { params: Promise.resolve({ id: listId, itemId }) },
+      );
+
+      // Already past midnight on the 1st in UTC+2 while still the 31st in UTC.
+      expect((await call({ isChecked: false })).status).toBe(200);
+      expect((await call({ isChecked: true, date: '2027-01-01' })).status).toBe(200);
+
+      const [expense] = await database.select().from(transactions)
+        .where(eq(transactions.userId, userId));
+      expect(expense.date.slice(0, 10)).toBe('2027-01-01');
+      expect(expense.monthKey).toBe(2027 * 12);
+
+      expect((await call({ isChecked: false })).status).toBe(200);
+      expect((await call({ isChecked: true, date: 'not-a-date' })).status).toBe(400);
+    });
   },
 );
