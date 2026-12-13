@@ -184,7 +184,7 @@ export function TransactionList({
                         <span className="truncate">{getCategoryDisplayName(transaction.category, t)}</span>
                         <div className="flex items-center gap-1 shrink-0">
                           <HugeiconsIcon icon={Calendar01Icon} className="h-3 w-3" />
-                          <span>{format(new Date(transaction.date), 'dd/MM', { locale: fr })}</span>
+                          <span>{format(new Date(transaction.date), transaction.date.startsWith(String(new Date().getFullYear())) ? 'dd/MM' : 'dd/MM/yy', { locale: fr })}</span>
                         </div>
                       </div>
                       {transaction.createdBy && hasPartner && (

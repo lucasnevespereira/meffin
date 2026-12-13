@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { listItems, lists, mcpActionReceipts, users } from '@/lib/db/schema';
-import { getCategoryLookup, getEntries, getMonth, getRange, resolveViewer } from '@/lib/services/budget/budget';
+import { getCategoryLookup, getEntries, getMonth, getRange, resolveViewer, searchEntries } from '@/lib/services/budget/budget';
 import { currentMonthKey, fromKey, monthKey } from '@/lib/services/budget/keys';
 
 const monthInput = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Use YYYY-MM');
@@ -89,6 +89,37 @@ export function createMeffinMcpServer(userId: string, clientId: string, scopes: 
       transactions: entries.slice(0, limit).map(({ id, description, amount, date, categoryId, source, isPrivate }) => ({
         id, description, amount, date, categoryId, categoryName: categoryName(categoryId, lookup[categoryId]?.name),
         type: lookup[categoryId]?.type || 'unknown', source, isPrivate,
+      })),
+    });
+  });
+
+  server.registerTool('search_transactions', {
+    title: 'Search transactions',
+    description: 'Find recorded transactions by text, exact amount, date range, amount range or category, newest first. Use it to check whether a payment from a bank statement is already in Meffin. Forecasts are not included. Partner transactions marked private are excluded.',
+    inputSchema: z.object({
+      query: z.string().trim().min(1).max(100).optional().describe('Text in the description, or an exact amount such as 12.50'),
+      from: z.iso.date().optional().describe('First day, YYYY-MM-DD, inclusive'),
+      to: z.iso.date().optional().describe('Last day, YYYY-MM-DD, inclusive'),
+      minAmount: z.number().nonnegative().optional(),
+      maxAmount: z.number().nonnegative().optional(),
+      categoryId: z.string().optional(),
+      limit: z.number().int().min(1).max(200).default(100),
+    }),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, async (filters) => {
+    const viewer = await resolveViewer(userId);
+    if (!viewer) return result({ error: 'Account no longer exists' });
+    const [{ entries, truncated }, lookup] = await Promise.all([
+      searchEntries(viewer, filters, { readOnly: true }),
+      getCategoryLookup(viewer.userIds),
+    ]);
+    return result({
+      truncated,
+      note: truncated ? 'More matches exist. Narrow the dates or filters to see the rest.' : undefined,
+      transactions: entries.map(({ id, description, amount, date, categoryId, repeatType }) => ({
+        id, date: date.slice(0, 10), description, amount, categoryId,
+        categoryName: categoryName(categoryId, lookup[categoryId]?.name),
+        type: lookup[categoryId]?.type || 'unknown', repeats: repeatType,
       })),
     });
   });

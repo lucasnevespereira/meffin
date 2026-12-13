@@ -1,9 +1,10 @@
 'use client';
 
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Add01Icon, AnalyticsUpIcon, Calendar01Icon, Download01Icon } from "@hugeicons/core-free-icons";
-import { useState } from 'react';
+import { Add01Icon, AnalyticsUpIcon, Calendar01Icon, Download01Icon, Search01Icon } from "@hugeicons/core-free-icons";
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { TransactionForm } from '@/components/forms/TransactionForm';
@@ -12,6 +13,7 @@ import { AnnualTransactionList } from '@/components/transactions/AnnualTransacti
 import {
   useTransactions,
   useAnnualTransactions,
+  useTransactionSearch,
   useCreateTransaction,
   useUpdateTransaction,
   useDeleteTransaction,
@@ -39,6 +41,15 @@ export default function TransactionsPage() {
   const [activeTab, setActiveTab] = useState('monthly');
   const [isExporting, setIsExporting] = useState(false);
   const { month, year, setCursor, isPlanned } = useMonthCursor();
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  // One request once typing pauses, not one per keystroke.
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(search.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+  const isSearching = query.length > 0;
+  const searchResults = useTransactionSearch(query);
 
   const { data: session } = useSession();
   const { data: transactionsData, isLoading: isLoadingTransactions, error } = useTransactions(month, year);
@@ -152,6 +163,7 @@ export default function TransactionsPage() {
       ? [...categories, editingTransaction.category]
       : categories;
   const exportableCount = allTransactions.filter((tx) => tx.source !== 'projected').length;
+  const shownTransactions = isSearching ? searchResults.data?.transactions ?? [] : allTransactions;
 
 
   const monthName = (target: Date) =>
@@ -221,7 +233,7 @@ export default function TransactionsPage() {
 
         {/* Annual transactions have no month context, so the switcher only applies to the
             monthly view — same split the mobile app uses. */}
-        {activeTab === 'monthly' && (
+        {activeTab === 'monthly' && !isSearching && (
           <MonthSwitcher month={month} year={year} onChange={setCursor} />
         )}
       </div>
@@ -230,7 +242,19 @@ export default function TransactionsPage() {
 
         {/* Monthly Transactions Tab */}
         <TabsContent value="monthly" className="mt-0 space-y-6 md:space-y-8">
-          {isPlanned && !isLoadingTransactions && allTransactions.length > 0 && (
+          <div className="relative">
+            <HugeiconsIcon icon={Search01Icon} className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder={t('transactions_search_placeholder')}
+              aria-label={t('transactions_search_placeholder')}
+              className="h-10 pl-9"
+            />
+          </div>
+
+          {isPlanned && !isSearching && !isLoadingTransactions && allTransactions.length > 0 && (
             <button
               onClick={goToCurrentMonth}
               className="cursor-pointer text-xs font-medium text-primary underline-offset-2 hover:underline"
@@ -239,7 +263,7 @@ export default function TransactionsPage() {
             </button>
           )}
 
-          {isLoadingTransactions ? (
+          {(isSearching ? searchResults.isLoading : isLoadingTransactions) ? (
             <div className="space-y-6 md:space-y-8">
               {[1, 2].map(i => (
                 <div key={i} className="rounded-xl border border-border bg-card shadow-card animate-pulse">
@@ -266,31 +290,33 @@ export default function TransactionsPage() {
                 </div>
               ))}
             </div>
+          ) : isSearching && shownTransactions.length === 0 ? (
+            <p className="rounded-xl border border-border bg-card p-6 text-center text-sm text-muted-foreground shadow-card">
+              {t('transactions_search_none', { query })}
+            </p>
           ) : (
             <div className="space-y-6 md:space-y-8">
-              <TransactionList
-                transactions={allTransactions}
-                type="income"
-                onEdit={handleEditTransaction}
-                onDelete={handleDeleteTransaction}
-                isDeleting={deleteMutation.isPending}
-                hasPartner={!!partnerInfo?.partner}
-                currentUserId={session?.user?.id}
-                isPlanned={isPlanned}
-                monthLabel={monthLabel}
-              />
-
-              <TransactionList
-                transactions={allTransactions}
-                type="expense"
-                onEdit={handleEditTransaction}
-                onDelete={handleDeleteTransaction}
-                isDeleting={deleteMutation.isPending}
-                hasPartner={!!partnerInfo?.partner}
-                currentUserId={session?.user?.id}
-                isPlanned={isPlanned}
-                monthLabel={monthLabel}
-              />
+              {/* While searching, an empty section would say "nothing this month", which
+                  isn't what was asked, so only sections with matches show. */}
+              {(['income', 'expense'] as const)
+                .filter(type => !isSearching || shownTransactions.some(tx => tx.category.type === type))
+                .map(type => (
+                  <TransactionList
+                    key={type}
+                    transactions={shownTransactions}
+                    type={type}
+                    onEdit={handleEditTransaction}
+                    onDelete={handleDeleteTransaction}
+                    isDeleting={deleteMutation.isPending}
+                    hasPartner={!!partnerInfo?.partner}
+                    currentUserId={session?.user?.id}
+                    isPlanned={isPlanned && !isSearching}
+                    monthLabel={monthLabel}
+                  />
+                ))}
+              {isSearching && searchResults.data?.truncated && (
+                <p className="text-center text-xs text-muted-foreground">{t('transactions_search_truncated')}</p>
+              )}
             </div>
           )}
         </TabsContent>

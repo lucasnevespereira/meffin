@@ -1,6 +1,6 @@
 import { db } from '@/lib/db';
 import { transactions, categories, users } from '@/lib/db/schema';
-import { eq, and, or, gte, lte, desc, inArray, isNotNull } from 'drizzle-orm';
+import { eq, and, or, gte, lte, desc, ilike, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { DEFAULT_CATEGORIES } from '@/lib/default-categories';
 import { Category } from '@/types';
 import { MonthKey, monthKey, newestLocalMonthKey, occurrenceDate, dayOfMonth } from './keys';
@@ -256,6 +256,86 @@ export async function getAnnualSeries(viewer: Viewer): Promise<Entry[]> {
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
+function storedEntry(row: typeof transactions.$inferSelect): Entry {
+  // Only rows in a series recur, whatever a legacy repeat_type says.
+  const repeatType = row.seriesId ? repeatTypeOf(row.repeatType) : 'once';
+  return {
+    id: row.id,
+    source: 'actual',
+    seriesId: row.seriesId,
+    monthKey: row.monthKey,
+    userId: row.userId,
+    createdBy: row.createdBy,
+    categoryId: row.categoryId,
+    description: row.description,
+    amount: Number(row.amount),
+    date: row.date,
+    isFixed: row.seriesId !== null,
+    isPrivate: row.isPrivate ?? false,
+    repeatType,
+    endDate: canonicalEndDate(row.endMonth, repeatType, row.date, row.endDate),
+  };
+}
+
+export type SearchFilters = {
+  /** Matched against the description, or as an exact amount when it reads as a number. */
+  query?: string;
+  /** Inclusive calendar days, `YYYY-MM-DD`. */
+  from?: string;
+  to?: string;
+  minAmount?: number;
+  maxAmount?: number;
+  categoryId?: string;
+  limit?: number;
+};
+
+/** `12.50` or `12,50`, the way people type amounts in English and French. */
+const AMOUNT = /^\d+(?:[.,]\d{1,2})?$/;
+const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
+
+/**
+ * Stored transactions matching the filters, newest first. Forecast months are not
+ * searched: a search answers "what did I record", and forecasts aren't records.
+ */
+export async function searchEntries(
+  viewer: Viewer,
+  filters: SearchFilters,
+  options: EntryOptions = {}
+): Promise<{ entries: Entry[]; truncated: boolean }> {
+  // Brings recurring rows up to date first, so this month's rent is findable.
+  await loadSeries(viewer, options);
+
+  const limit = Math.min(Math.max(filters.limit ?? 100, 1), 200);
+  const query = filters.query?.trim();
+  const amount = query && AMOUNT.test(query) ? Number(query.replace(',', '.')).toFixed(2) : null;
+
+  const rows = await db
+    .select()
+    .from(transactions)
+    .where(and(
+      inArray(transactions.userId, viewer.userIds),
+      eq(transactions.voided, false),
+      // isVisibleTo, in SQL, so the limit counts only rows the viewer may see.
+      or(isNull(transactions.isPrivate), eq(transactions.isPrivate, false), eq(transactions.createdBy, viewer.userId)),
+      query
+        ? or(
+            ilike(transactions.description, `%${escapeLike(query)}%`),
+            amount ? eq(transactions.amount, amount) : undefined
+          )
+        : undefined,
+      filters.from ? gte(transactions.date, `${filters.from} 00:00:00`) : undefined,
+      filters.to ? lte(transactions.date, `${filters.to} 23:59:59`) : undefined,
+      filters.minAmount !== undefined ? gte(transactions.amount, filters.minAmount.toFixed(2)) : undefined,
+      filters.maxAmount !== undefined ? lte(transactions.amount, filters.maxAmount.toFixed(2)) : undefined,
+      filters.categoryId ? eq(transactions.categoryId, filters.categoryId) : undefined
+    ))
+    .orderBy(desc(transactions.date), desc(transactions.createdAt))
+    // One spare row says whether more exist.
+    .limit(limit + 1);
+
+  return { entries: rows.slice(0, limit).map(storedEntry), truncated: rows.length > limit };
+}
+
 /**
  * Every entry visible to `viewer` between two months, stored and projected.
  *
@@ -283,30 +363,7 @@ export async function getEntries(
     );
 
   const visible = isVisibleTo(viewer.userId);
-
-  const actual: Entry[] = stored
-    .filter(visible)
-    .map(row => {
-      // Only rows in a series recur, whatever a legacy repeat_type says.
-      const repeatType = row.seriesId ? repeatTypeOf(row.repeatType) : 'once';
-      return {
-        id: row.id,
-        source: 'actual' as const,
-        seriesId: row.seriesId,
-        monthKey: row.monthKey,
-        userId: row.userId,
-        createdBy: row.createdBy,
-        categoryId: row.categoryId,
-        description: row.description,
-        amount: Number(row.amount),
-        date: row.date,
-        isFixed: row.seriesId !== null,
-        isPrivate: row.isPrivate ?? false,
-        repeatType,
-        endDate: canonicalEndDate(row.endMonth, repeatType, row.date, row.endDate),
-      };
-    });
-
+  const actual = stored.filter(visible).map(storedEntry);
   const projected = projectSeries(heads, from, to, occupied).filter(visible);
 
   return [...actual, ...projected].sort((a, b) => b.date.localeCompare(a.date));

@@ -134,6 +134,9 @@ export default {
   transactions_annual: "Annuel",
   transactions_count_single: "{count} transaction",
   transactions_count_plural: "{count} transactions",
+  transactions_search_placeholder: "Rechercher dans tous les mois : description ou montant",
+  transactions_search_none: "Aucun résultat pour « {query} ».",
+  transactions_search_truncated: "Affichage des 100 résultats les plus récents. Ajoutez des mots pour affiner.",
 
   // Common
   loading: "Chargement...",

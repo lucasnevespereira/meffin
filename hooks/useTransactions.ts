@@ -138,6 +138,29 @@ export function useTransactions(month?: number, year?: number) {
   }) as UseQueryResult<{ transactions: TransactionWithCategory[] }>;
 }
 
+async function searchTransactions(query: string): Promise<{ transactions: TransactionWithCategory[]; truncated: boolean }> {
+  const response = await fetch(`/api/transactions?${new URLSearchParams({ q: query })}`, {
+    credentials: 'include',
+  });
+
+  if (!response.ok) {
+    throw new Error('Failed to search transactions');
+  }
+
+  return response.json();
+}
+
+/** Searches every month. Idle while `query` is empty. */
+export function useTransactionSearch(query: string) {
+  return useQuery({
+    // Under 'transactions', so creating, editing or deleting refreshes results too.
+    queryKey: ['transactions', 'search', query],
+    queryFn: () => searchTransactions(query),
+    enabled: query.length > 0,
+    staleTime: 60 * 1000,
+  });
+}
+
 export function useAnnualTransactions() {
   return useQuery({
     queryKey: ['transactions', 'annual'],
