@@ -351,7 +351,10 @@ export const mcpActionReceipts = pgTable('mcp_action_receipts', {
   userId: text('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
   clientId: text('client_id').notNull(),
   requestId: text('request_id').notNull(),
-  listId: text('list_id').references(() => lists.id, { onDelete: 'cascade' }).notNull(),
+  // Set for create_shopping_list. Other actions keep their answer in `result` instead.
+  listId: text('list_id').references(() => lists.id, { onDelete: 'cascade' }),
+  // What the tool returned the first time, so a retried request gets the same answer.
+  result: jsonb('result'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => ({
   uniqueRequest: uniqueIndex('mcp_action_receipts_request_unique').on(table.userId, table.clientId, table.requestId),

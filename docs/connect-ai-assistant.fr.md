@@ -2,7 +2,7 @@
 
 [English version](connect-ai-assistant.md)
 
-Demandez à votre assistant IA où part votre argent, comparez vos mois ou faites-lui enregistrer une liste de courses dans Meffin. Environ deux minutes, une seule fois, depuis un ordinateur.
+Demandez à votre assistant IA où part votre argent, comparez vos mois, vérifiez un relevé bancaire pour retrouver les transactions manquantes ou faites-lui enregistrer une liste de courses dans Meffin. Environ deux minutes, une seule fois, depuis un ordinateur.
 
 Il vous faut une seule adresse :
 
@@ -45,10 +45,11 @@ Forfait payant requis. Passez par le site ChatGPT dans votre navigateur : l'ajou
 - « Avec Meffin, où ai-je le plus dépensé ce mois-ci, et comment économiser ? »
 - « Compare mes dépenses des trois derniers mois dans Meffin. »
 - « Prépare une liste de courses pour 60 € et enregistre-la dans Meffin. »
+- « Voici mon relevé bancaire de novembre. Compare-le avec Meffin : qu'est-ce qui manque, et quels paiements réguliers ne sont pas encore récurrents ? »
 
 ## Ce que l'assistant peut faire
 
-Il peut lire le budget, les transactions et les listes visibles par votre compte. Les transactions privées d'un partenaire restent cachées. La seule chose qu'il peut créer est une nouvelle liste de courses. Il ne peut pas modifier de transactions, payer ni déplacer d'argent.
+Il peut lire le budget, les transactions et les listes visibles par votre compte. Les transactions privées d'un partenaire restent cachées. Il peut ajouter de nouvelles transactions et de nouvelles listes de courses. Il doit vous montrer ce qu'il va ajouter et attendre votre accord, et il ignore ce qui ressemble à une transaction que vous avez déjà. Il ne peut rien modifier ni supprimer, ni payer, ni déplacer d'argent.
 
 ## Un souci ?
 

@@ -2,13 +2,30 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
-import { listItems, lists, mcpActionReceipts, users } from '@/lib/db/schema';
-import { getCategoryLookup, getEntries, getMonth, getRange, getRecurringSeries, resolveViewer, searchEntries } from '@/lib/services/budget/budget';
+import { listItems, lists, mcpActionReceipts, transactions, users } from '@/lib/db/schema';
+import { findSimilarEntries, getCategoryLookup, getEntries, getMonth, getRange, getRecurringSeries, resolveViewer, searchEntries } from '@/lib/services/budget/budget';
+import { planNewTransaction, type RepeatType } from '@/lib/services/budget/schedule';
+import type { Category } from '@/types';
 import { currentMonthKey, dayOfMonth, fromKey, monthKey, type MonthKey } from '@/lib/services/budget/keys';
 import { nextOccurrence } from '@/lib/services/budget/project';
 
 const monthInput = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Use YYYY-MM');
 const money = z.number().finite().nonnegative().max(99_999_999.99).multipleOf(0.01);
+const newTransactionInput = z.object({
+  description: z.string().trim().min(1).max(255),
+  amount: money.min(0.01).describe('Positive, in the user’s currency. The category decides income or expense'),
+  date: z.iso.date().describe('Day of the transaction, YYYY-MM-DD. For a recurring one, its first occurrence'),
+  categoryId: z.string().min(1).describe('An id from list_categories'),
+  repeats: z.enum(['once', 'monthly', 'yearly']).default('once'),
+  lastMonth: monthInput.optional().describe('Monthly only: the last month it occurs, YYYY-MM. Omit to repeat until changed'),
+  isPrivate: z.boolean().default(false).describe('Hide it from the linked budget partner'),
+  addEvenIfSimilar: z.boolean().default(false)
+    .describe('Add it even though a transaction with the same amount exists within 3 days. Only once the user confirms it is not a duplicate'),
+});
+const REPEAT_TYPES = { once: 'once', monthly: 'forever', yearly: 'annual' } as const;
+// Bank statements are recent; a date decades off is a misread, not a transaction.
+const DATE_RANGE_YEARS = 5;
+
 const itemInput = z.object({
   name: z.string().trim().min(1).max(255),
   estimatedPrice: money.optional().describe('Estimated total price of this line in the user’s currency'),
@@ -23,6 +40,11 @@ function selectedMonth(value?: string) {
 function formatMonth(key: MonthKey) {
   const { year, month } = fromKey(key);
   return `${year}-${String(month + 1).padStart(2, '0')}`;
+}
+
+/** Not archived, and the household's own: an ex-partner's category can't take new rows. */
+function isUsableCategory(category: Category, userIds: string[]) {
+  return !category.archivedAt && (!category.isCustom || (!!category.userId && userIds.includes(category.userId)));
 }
 
 function result(value: unknown) {
@@ -167,7 +189,7 @@ export function createMeffinMcpServer(userId: string, clientId: string, scopes: 
 
   server.registerTool('list_categories', {
     title: 'List categories',
-    description: 'List the income and expense categories, the defaults and the household’s own, with the ids that other tools take as categoryId.',
+    description: 'List the income and expense categories that new transactions can use, the defaults and the household’s own, with the ids that other tools take as categoryId.',
     inputSchema: z.object({}),
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, async () => {
@@ -176,9 +198,90 @@ export function createMeffinMcpServer(userId: string, clientId: string, scopes: 
     const lookup = await getCategoryLookup(viewer.userIds);
     return result({
       categories: Object.values(lookup)
+        .filter(category => isUsableCategory(category, viewer.userIds))
         .map(({ id, name, type }) => ({ id, name: categoryName(id, name), type, isDefault: id.startsWith('default_') }))
         .sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name)),
     });
+  });
+
+  server.registerTool('add_transactions', {
+    title: 'Add transactions',
+    description: 'Add up to 50 transactions, one-off, monthly or yearly, for example the ones a bank statement shows but Meffin is missing. Before calling, show the user the exact list (date, description, amount, category, repeats) and get their yes. A transaction with the same amount within 3 days of an existing one is skipped and returned under `skipped`; ask the user, and resend only the ones they confirm with addEvenIfSimilar. A monthly transaction starts no earlier than the current month: to also record a past month’s payment, add that payment as a separate one-off. Nothing is added if any item is invalid. Reuse requestId on retries.',
+    inputSchema: z.object({
+      requestId: z.uuid().describe('A unique UUID for this action; reuse it if retrying the same action'),
+      transactions: z.array(newTransactionInput).min(1).max(50),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, async ({ requestId, transactions: items }) => {
+    if (!scopes.has('meffin:write')) return result({ error: 'This connection needs meffin:write permission to add transactions.' });
+    const viewer = await resolveViewer(userId);
+    if (!viewer) return result({ error: 'Account no longer exists' });
+
+    const receipt = () => db.select({ result: mcpActionReceipts.result }).from(mcpActionReceipts)
+      .where(and(eq(mcpActionReceipts.userId, userId), eq(mcpActionReceipts.clientId, clientId),
+        eq(mcpActionReceipts.requestId, requestId))).limit(1).then(([row]) => row);
+    const done = await receipt();
+    if (done) return result({ ...(done.result as Record<string, unknown>), alreadyDone: true });
+
+    // Validate everything before writing anything, so a bad item can't leave half a batch.
+    const lookup = await getCategoryLookup(viewer.userIds);
+    const usable = new Set(Object.values(lookup).filter(category => isUsableCategory(category, viewer.userIds)).map(category => category.id));
+    const thisYear = new Date().getUTCFullYear();
+    const plans: { item: typeof items[number]; repeatType: RepeatType; plan: Exclude<ReturnType<typeof planNewTransaction>, { error: string }> }[] = [];
+    for (const [index, item] of items.entries()) {
+      const fail = (error: string) => result({ error: `Item ${index + 1} (${item.description}): ${error}. Nothing was added.` });
+      if (!usable.has(item.categoryId)) return fail(`unknown category ${item.categoryId}; use an id from list_categories`);
+      const year = Number(item.date.slice(0, 4));
+      if (Math.abs(year - thisYear) > DATE_RANGE_YEARS) return fail(`date ${item.date} is more than ${DATE_RANGE_YEARS} years away`);
+      if (item.lastMonth && item.repeats !== 'monthly') return fail('lastMonth only applies to monthly transactions');
+      const repeatType: RepeatType = item.lastMonth ? 'until' : REPEAT_TYPES[item.repeats];
+      const plan = planNewTransaction({
+        // Noon UTC of the day, like the app's form, so no timezone moves it to another day.
+        date: `${item.date}T12:00:00.000Z`,
+        repeatType,
+        endDate: item.lastMonth ? `${item.lastMonth}-01T12:00:00.000Z` : null,
+      });
+      if ('error' in plan) return fail(plan.error);
+      plans.push({ item, repeatType, plan });
+    }
+
+    const checked = plans.filter(({ item }) => !item.addEvenIfSimilar);
+    const similar = await findSimilarEntries(viewer, checked.map(({ item, plan }) => ({ amount: item.amount, date: plan.date })));
+    const matchOf = new Map(checked.map(({ item }, i) => [item, similar[i]]));
+
+    const toAdd = plans.filter(({ item }) => !matchOf.get(item)).map(({ item, repeatType, plan }) => {
+      const id = crypto.randomUUID();
+      return { item, row: { id, userId, createdBy: userId, categoryId: item.categoryId, description: item.description,
+        amount: item.amount.toFixed(2), date: plan.date, isFixed: plan.isSeries, isPrivate: item.isPrivate,
+        repeatType, endDate: plan.endDate, seriesId: plan.isSeries ? id : null, endMonth: plan.endMonth } };
+    });
+    const answer = {
+      added: toAdd.map(({ item, row }) => ({ id: row.id, date: row.date.slice(0, 10), description: item.description,
+        amount: item.amount, categoryName: categoryName(item.categoryId, lookup[item.categoryId]?.name),
+        type: lookup[item.categoryId]?.type, repeats: item.repeats, lastMonth: item.lastMonth ?? null,
+        // Monthly series start in the current month at the earliest; say so rather than hide it.
+        ...(row.date.slice(0, 10) !== item.date && { requestedDate: item.date }) })),
+      skipped: plans.flatMap(({ item }) => {
+        const existing = matchOf.get(item);
+        return existing ? [{ description: item.description, amount: item.amount, date: item.date,
+          reason: 'similar transaction already in Meffin',
+          existing: { id: existing.id, description: existing.description, amount: existing.amount, date: existing.date.slice(0, 10) } }] : [];
+      }),
+      url: `${origin}/transactions`,
+    };
+
+    try {
+      await db.transaction(async (tx) => {
+        if (toAdd.length > 0) await tx.insert(transactions).values(toAdd.map(({ row }) => row));
+        await tx.insert(mcpActionReceipts).values({ id: crypto.randomUUID(), userId, clientId, requestId, result: answer });
+      });
+    } catch (error) {
+      // A concurrent retry won the receipt; its rows are the ones that count.
+      const winner = await receipt();
+      if (winner) return result({ ...(winner.result as Record<string, unknown>), alreadyDone: true });
+      throw error;
+    }
+    return result({ ...answer, alreadyDone: false });
   });
 
   server.registerTool('list_shopping_lists', {
@@ -242,7 +345,7 @@ export function createMeffinMcpServer(userId: string, clientId: string, scopes: 
     const [existing] = await db.select({ listId: mcpActionReceipts.listId })
       .from(mcpActionReceipts).where(and(eq(mcpActionReceipts.userId, userId),
         eq(mcpActionReceipts.clientId, clientId), eq(mcpActionReceipts.requestId, requestId))).limit(1);
-    if (existing) return result({ id: existing.listId, url: `${origin}/lists/${existing.listId}`, alreadyCreated: true });
+    if (existing?.listId) return result({ id: existing.listId, url: `${origin}/lists/${existing.listId}`, alreadyCreated: true });
 
     const listId = crypto.randomUUID();
     try {
@@ -260,13 +363,27 @@ export function createMeffinMcpServer(userId: string, clientId: string, scopes: 
       const [retry] = await db.select({ listId: mcpActionReceipts.listId })
         .from(mcpActionReceipts).where(and(eq(mcpActionReceipts.userId, userId),
           eq(mcpActionReceipts.clientId, clientId), eq(mcpActionReceipts.requestId, requestId))).limit(1);
-      if (retry) return result({ id: retry.listId, url: `${origin}/lists/${retry.listId}`, alreadyCreated: true });
+      if (retry?.listId) return result({ id: retry.listId, url: `${origin}/lists/${retry.listId}`, alreadyCreated: true });
       throw error;
     }
     return result({ id: listId, url: `${origin}/lists/${listId}`, title, budgetAmount: budgetAmount ?? null,
       estimatedTotal: items.reduce((sum, item) => sum + Math.round((item.estimatedPrice || 0) * 100), 0) / 100,
       itemCount: items.length, isShared, alreadyCreated: false });
   });
+
+  server.registerPrompt('check_bank_statement', {
+    title: 'Check a bank statement',
+    description: 'Compare a bank statement with Meffin: find missing transactions and regular payments that are not recurring yet.',
+  }, () => ({
+    messages: [{ role: 'user' as const, content: { type: 'text' as const, text: [
+      'Compare the bank statement I share with my Meffin budget.',
+      '1. Read the statement’s transactions: date, description, amount, money in or out.',
+      '2. For each one, use search_transactions (same amount, a few days around the date) to see whether Meffin already has it.',
+      '3. Use list_recurring to see which regular payments are set up. Point out charges that come back every month or year but aren’t recurring in Meffin.',
+      '4. Show me what’s missing in one short table, with the category you’d use from list_categories, and which ones should repeat.',
+      '5. Only after I say yes, add them with add_transactions. Ignore transfers between my own accounts.',
+    ].join('\n') } }],
+  }));
 
   return server;
 }

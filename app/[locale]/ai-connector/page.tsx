@@ -13,8 +13,8 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   const french = locale === 'fr';
   const title = french ? 'Gérez votre budget avec Claude et ChatGPT | Meffin' : 'Manage your budget with Claude and ChatGPT | Meffin';
   const description = french
-    ? 'Connectez Meffin à un assistant IA pour comprendre vos dépenses et enregistrer vos listes de courses, avec connexion sécurisée et contrôle des accès.'
-    : 'Connect Meffin to an AI assistant to understand spending and save grocery plans, with secure sign-in and control over access.';
+    ? 'Connectez Meffin à un assistant IA pour comprendre vos dépenses, ajouter les transactions manquantes et enregistrer vos listes de courses, avec connexion sécurisée et contrôle des accès.'
+    : 'Connect Meffin to an AI assistant to understand spending, add missing transactions and save grocery plans, with secure sign-in and control over access.';
   return { title, description, alternates: {
     canonical: `${origin}/${locale}/ai-connector`,
     languages: { en: `${origin}/en/ai-connector`, fr: `${origin}/fr/ai-connector` },
@@ -38,7 +38,7 @@ export default async function AiConnectorPage({ params }: { params: Promise<{ lo
       <div className="space-y-6">
         <p className="text-xs font-bold uppercase tracking-[0.2em] text-primary">Meffin + AI</p>
         <h1 className="font-display text-4xl font-semibold leading-tight sm:text-6xl">{french ? 'Parlez de votre budget comme vous en avez envie.' : 'Talk about your budget in your own words.'}</h1>
-        <p className="max-w-xl text-lg leading-relaxed text-muted-foreground">{french ? 'Demandez où part votre argent, explorez des idées pour économiser et créez une liste de courses avec un budget cible. Vos données restent organisées dans Meffin.' : 'Ask where your money goes, explore ways to save, and create a grocery list with a target budget. Your data stays organized in Meffin.'}</p>
+        <p className="max-w-xl text-lg leading-relaxed text-muted-foreground">{french ? 'Demandez où part votre argent, comparez un relevé bancaire pour retrouver ce qui manque et créez une liste de courses avec un budget cible. Vos données restent organisées dans Meffin.' : 'Ask where your money goes, check a bank statement for what’s missing, and create a grocery list with a target budget. Your data stays organized in Meffin.'}</p>
         <ol className="max-w-xl space-y-1 text-sm text-muted-foreground">
           <li><span className="font-semibold text-foreground">1.</span> {french ? 'Copiez l’adresse Meffin ci-dessous.' : 'Copy the Meffin address below.'}</li>
           <li><span className="font-semibold text-foreground">2.</span> {french ? 'Ajoutez-la comme connecteur personnalisé dans Claude ou ChatGPT.' : 'Add it as a custom connector in Claude or ChatGPT.'}</li>
@@ -76,7 +76,7 @@ export default async function AiConnectorPage({ params }: { params: Promise<{ lo
 
     <section className="mx-auto max-w-6xl px-5 py-16 space-y-4">
       <h2 className="font-display text-3xl font-semibold">{french ? 'Vos données, vos choix' : 'Your data, your choice'}</h2>
-      <p className="max-w-3xl text-muted-foreground">{french ? 'Une application connectée peut lire les données de budget accessibles à votre compte. Les dépenses privées d’un partenaire restent privées. Les actions sont limitées aux nouvelles listes de courses, et vous pouvez retirer l’accès à tout moment dans Meffin.' : 'A connected app can read budget data available to your account. A partner’s private spending stays private. Actions are limited to new shopping lists, and you can disconnect an app at any time in Meffin.'}</p>
+      <p className="max-w-3xl text-muted-foreground">{french ? 'Une application connectée peut lire les données de budget accessibles à votre compte. Les dépenses privées d’un partenaire restent privées. Elle peut seulement ajouter des transactions et des listes de courses, jamais modifier ni supprimer, et vous pouvez retirer l’accès à tout moment dans Meffin.' : 'A connected app can read budget data available to your account. A partner’s private spending stays private. It can only add transactions and shopping lists, never edit or delete, and you can disconnect an app at any time in Meffin.'}</p>
       <p className="max-w-3xl text-sm text-muted-foreground">{french ? 'Aucun mot de passe n’est partagé : vous vous connectez à Meffin et validez l’accès vous-même.' : 'No password is shared: you sign in to Meffin and approve access yourself.'}</p>
       <a href="#setup" className="inline-block rounded-xl bg-primary px-6 py-3 font-semibold text-primary-foreground hover:opacity-90">{french ? 'Connecter mon assistant' : 'Connect my assistant'}</a>
     </section>
