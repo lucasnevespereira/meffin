@@ -89,11 +89,12 @@ export async function PUT(
       }, { status: 403 });
     }
 
+    // Keeping the current category adds no new reference, so it needs no check. It may
+    // be archived, or belong to a partner who has since unlinked.
     const keepsCurrentCategory = validatedData.categoryId === existing.categoryId;
-    if (!await canUseCategory({
+    if (!keepsCurrentCategory && !await canUseCategory({
       categoryId: validatedData.categoryId,
       userIds,
-      includeArchived: keepsCurrentCategory,
     })) {
       return NextResponse.json({ error: 'Invalid category' }, { status: 400 });
     }

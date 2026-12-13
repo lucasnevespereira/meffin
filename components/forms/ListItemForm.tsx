@@ -14,7 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { ListItemWithCategory, Category } from '@/types';
+import { ListItemWithCategory, ListItemFormData, Category } from '@/types';
 import { getCategoryDisplayName } from '@/lib/category-utils';
 import { optionalNumberInput } from '@/lib/forms/number-input';
 
@@ -29,11 +29,6 @@ interface ListItemFormProps {
   isSubmitting?: boolean;
 }
 
-export interface ListItemFormData {
-  name: string;
-  estimatedPrice?: number;
-  categoryId: string;
-}
 
 export function ListItemForm({
   isOpen,
@@ -49,7 +44,7 @@ export function ListItemForm({
 
   const itemSchema = z.object({
     name: z.string().min(1, t('validation_nameRequired')).max(255, t('validation_nameTooLong')),
-    estimatedPrice: z.number().positive(t('validation_priceMustBePositive')).optional(),
+    estimatedPrice: z.number().positive(t('validation_priceMustBePositive')).nullish(),
     categoryId: z.string().min(1, t('validation_categoryRequired')),
   });
 
@@ -83,8 +78,9 @@ export function ListItemForm({
     }
   }, [isOpen, initialData, defaultCategoryId, reset]);
 
+  // An emptied field must reach the API as null, or an edit can't remove a price.
   const handleFormSubmit = (data: ListItemFormData) => {
-    onSubmit(data);
+    onSubmit({ ...data, estimatedPrice: data.estimatedPrice ?? null });
   };
 
 

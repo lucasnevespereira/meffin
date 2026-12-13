@@ -55,6 +55,10 @@ export default function CategoriesPage() {
         toast.error(t('categories_custom_name_conflict'));
         return;
       }
+      if (error.code === 'CATEGORY_TYPE_LOCKED') {
+        toast.error(t('categories_type_locked'));
+        return;
+      }
     }
 
     toast.error(t('categories_save_error'));

@@ -1,6 +1,6 @@
 import { db } from '@/lib/db';
 import { transactions, categories, users } from '@/lib/db/schema';
-import { eq, and, gte, lte, desc, inArray, isNotNull } from 'drizzle-orm';
+import { eq, and, or, gte, lte, desc, inArray, isNotNull } from 'drizzle-orm';
 import { DEFAULT_CATEGORIES } from '@/lib/default-categories';
 import { Category } from '@/types';
 import { MonthKey, monthKey, newestLocalMonthKey, occurrenceDate, dayOfMonth } from './keys';
@@ -72,11 +72,21 @@ export async function resolveViewer(viewerId: string): Promise<Viewer | null> {
 const isVisibleTo = (viewerId: string) => (row: { isPrivate: boolean | null; createdBy: string }) =>
   !(row.isPrivate && row.createdBy !== viewerId);
 
+/**
+ * Every category the household can see: its own, plus any its transactions point at. The
+ * second half matters after partners unlink: a transaction filed under the ex-partner's
+ * category would otherwise lose its category and drop out of every total.
+ */
 export async function getCategoryLookup(userIds: string[]): Promise<Record<string, Category>> {
+  const referenced = db
+    .selectDistinct({ id: transactions.categoryId })
+    .from(transactions)
+    .where(inArray(transactions.userId, userIds));
+
   const custom = await db
     .select()
     .from(categories)
-    .where(inArray(categories.userId, userIds));
+    .where(or(inArray(categories.userId, userIds), inArray(categories.id, referenced)));
 
   const lookup: Record<string, Category> = {};
 

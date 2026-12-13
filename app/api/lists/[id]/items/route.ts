@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { canUseCategory } from '@/lib/services/categories/access';
 const createItemSchema = z.object({
   name: z.string().min(1, 'Name is required'),
-  estimatedPrice: z.number().positive().optional(),
+  estimatedPrice: z.number().positive().nullish(),
   categoryId: z.string().min(1, 'Category ID is required'),
 });
 
@@ -74,7 +74,7 @@ export async function POST(
       listId: listId,
       createdBy: session.user.id,
       name: validatedData.name,
-      estimatedPrice: validatedData.estimatedPrice?.toString(),
+      estimatedPrice: validatedData.estimatedPrice?.toString() ?? null,
       categoryId: validatedData.categoryId,
       isChecked: false,
     }).returning();
