@@ -8,6 +8,7 @@ import { useCurrentLocale, useI18n } from '@/locales/client';
 import { useMonthCursor } from '@/hooks/useMonthCursor';
 import { LocaleSwitcher } from '@/components/shared/LocaleSwitcher';
 import { ThemeSwitcher } from '@/components/shared/ThemeSwitcher';
+import { HeaderSearch } from '@/components/dashboard/HeaderSearch';
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -110,6 +111,7 @@ export function DashboardHeader() {
       </div>
 
       <div className="flex items-center gap-3 px-6">
+        <HeaderSearch locale={locale} />
         <button
           type="button"
           disabled={isCurrent}

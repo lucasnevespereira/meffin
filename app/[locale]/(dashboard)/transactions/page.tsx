@@ -12,12 +12,16 @@ import { AnnualTransactionList } from '@/components/transactions/AnnualTransacti
 import {
   useTransactions,
   useAnnualTransactions,
+  useTransactionSearch,
   useCreateTransaction,
   useUpdateTransaction,
   useDeleteTransaction,
   type TransactionDeleteRequest,
 } from '@/hooks/useTransactions';
 import { useCategories } from '@/hooks/useCategories';
+import { useSearchQuery } from '@/hooks/useSearchQuery';
+import { useFormatCurrency } from '@/lib/currency-utils';
+import { TransactionSearchBox } from '@/components/transactions/TransactionSearchBox';
 import { usePartnerInfo } from '@/hooks/usePartner';
 import { TransactionFormData, TransactionWithCategory } from '@/types';
 import { useCurrentLocale, useI18n } from '@/locales/client';
@@ -39,6 +43,15 @@ export default function TransactionsPage() {
   const [activeTab, setActiveTab] = useState('monthly');
   const [isExporting, setIsExporting] = useState(false);
   const { month, year, setCursor, isPlanned } = useMonthCursor();
+  const search = useSearchQuery();
+  const formatCurrency = useFormatCurrency();
+  // Search belongs to the monthly view; the annual tab ignores it.
+  const isSearching = activeTab === 'monthly' && (search.query !== '' || search.categoryId !== null);
+  const searchResults = useTransactionSearch(
+    isSearching ? { query: search.query, categoryId: search.categoryId } : { query: '', categoryId: null }
+  );
+  const searchData = isSearching ? searchResults.data : undefined;
+  const isSearchPending = activeTab === 'monthly' && (search.isPending || (isSearching && searchResults.isFetching));
 
   const { data: session } = useSession();
   const { data: transactionsData, isLoading: isLoadingTransactions, error } = useTransactions(month, year);
@@ -152,6 +165,15 @@ export default function TransactionsPage() {
       ? [...categories, editingTransaction.category]
       : categories;
   const exportableCount = allTransactions.filter((tx) => tx.source !== 'projected').length;
+  const shownTransactions = isSearching ? searchData?.transactions ?? [] : allTransactions;
+  const searchCategory = search.categoryId
+    ? categories.find(category => category.id === search.categoryId)
+      ?? searchData?.transactions.find(tx => tx.categoryId === search.categoryId)?.category
+    : undefined;
+  const showCategory = (categoryId: string) => {
+    search.setCategory(categoryId);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
 
   const monthName = (target: Date) =>
@@ -170,16 +192,19 @@ export default function TransactionsPage() {
         description={t('transactions_subtitle')}
         actions={
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-            <Button
-              variant="outline"
-              onClick={handleExport}
-              disabled={isExporting || isLoadingTransactions || exportableCount === 0}
-              title={exportableCount === 0 && isPlanned ? t('month_export_planned') : undefined}
-              className="w-full cursor-pointer sm:w-auto"
-            >
-              <HugeiconsIcon icon={Download01Icon} className="mr-2 size-4" />
-              {t('export_button')}
-            </Button>
+            {/* Export saves the month, which isn't what's on screen during a search. */}
+            {!isSearching && (
+              <Button
+                variant="outline"
+                onClick={handleExport}
+                disabled={isExporting || isLoadingTransactions || exportableCount === 0}
+                title={exportableCount === 0 && isPlanned ? t('month_export_planned') : undefined}
+                className="w-full cursor-pointer sm:w-auto"
+              >
+                <HugeiconsIcon icon={Download01Icon} className="mr-2 size-4" />
+                {t('export_button')}
+              </Button>
+            )}
             <Button
               onClick={() => setIsFormOpen(true)}
               className="w-full cursor-pointer shadow-card hover:shadow-lg sm:w-auto"
@@ -221,7 +246,7 @@ export default function TransactionsPage() {
 
         {/* Annual transactions have no month context, so the switcher only applies to the
             monthly view — same split the mobile app uses. */}
-        {activeTab === 'monthly' && (
+        {activeTab === 'monthly' && !isSearching && (
           <MonthSwitcher month={month} year={year} onChange={setCursor} />
         )}
       </div>
@@ -230,7 +255,19 @@ export default function TransactionsPage() {
 
         {/* Monthly Transactions Tab */}
         <TabsContent value="monthly" className="mt-0 space-y-6 md:space-y-8">
-          {isPlanned && !isLoadingTransactions && allTransactions.length > 0 && (
+          <TransactionSearchBox
+            text={search.text}
+            onTextChange={search.setText}
+            onClear={search.clear}
+            category={search.categoryId ? {
+              name: searchCategory ? getCategoryDisplayName(searchCategory, t) : '…',
+              color: searchCategory?.color ?? 'var(--muted-foreground)',
+            } : null}
+            onRemoveCategory={() => search.setCategory(null)}
+            isPending={isSearchPending}
+          />
+
+          {isPlanned && !isSearching && !isLoadingTransactions && allTransactions.length > 0 && (
             <button
               onClick={goToCurrentMonth}
               className="cursor-pointer text-xs font-medium text-primary underline-offset-2 hover:underline"
@@ -239,7 +276,7 @@ export default function TransactionsPage() {
             </button>
           )}
 
-          {isLoadingTransactions ? (
+          {(isSearching ? searchResults.isLoading : isLoadingTransactions) ? (
             <div className="space-y-6 md:space-y-8">
               {[1, 2].map(i => (
                 <div key={i} className="rounded-xl border border-border bg-card shadow-card animate-pulse">
@@ -266,31 +303,47 @@ export default function TransactionsPage() {
                 </div>
               ))}
             </div>
+          ) : isSearching && (searchResults.isError || shownTransactions.length === 0) ? (
+            <p role="status" className="rounded-xl border border-border bg-card p-6 text-center text-sm text-muted-foreground shadow-card">
+              {searchResults.isError
+                ? t('transactions_search_error')
+                : search.query
+                  ? t('transactions_search_none', { query: search.query })
+                  : t('transactions_search_none_in_category')}
+            </p>
           ) : (
-            <div className="space-y-6 md:space-y-8">
-              <TransactionList
-                transactions={allTransactions}
-                type="income"
-                onEdit={handleEditTransaction}
-                onDelete={handleDeleteTransaction}
-                isDeleting={deleteMutation.isPending}
-                hasPartner={!!partnerInfo?.partner}
-                currentUserId={session?.user?.id}
-                isPlanned={isPlanned}
-                monthLabel={monthLabel}
-              />
-
-              <TransactionList
-                transactions={allTransactions}
-                type="expense"
-                onEdit={handleEditTransaction}
-                onDelete={handleDeleteTransaction}
-                isDeleting={deleteMutation.isPending}
-                hasPartner={!!partnerInfo?.partner}
-                currentUserId={session?.user?.id}
-                isPlanned={isPlanned}
-                monthLabel={monthLabel}
-              />
+            <div className={`space-y-6 transition-opacity md:space-y-8 ${searchResults.isPlaceholderData && isSearching ? 'opacity-60' : ''}`}>
+              {searchData && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {[
+                    searchData.count === 1
+                      ? t('transactions_search_result')
+                      : t('transactions_search_results', { count: searchData.count }),
+                    searchData.totals.expense > 0 && t('transactions_search_spent', { amount: formatCurrency(searchData.totals.expense) }),
+                    searchData.totals.income > 0 && t('transactions_search_received', { amount: formatCurrency(searchData.totals.income) }),
+                    searchData.truncated && t('transactions_search_truncated', { shown: searchData.transactions.length }),
+                  ].filter(Boolean).join(' · ')}
+                </p>
+              )}
+              {/* While searching, an empty section would say "nothing this month", which
+                  isn't what was asked, so only sections with matches show. */}
+              {(['income', 'expense'] as const)
+                .filter(type => !isSearching || shownTransactions.some(tx => tx.category.type === type))
+                .map(type => (
+                  <TransactionList
+                    key={type}
+                    transactions={shownTransactions}
+                    type={type}
+                    onEdit={handleEditTransaction}
+                    onDelete={handleDeleteTransaction}
+                    isDeleting={deleteMutation.isPending}
+                    hasPartner={!!partnerInfo?.partner}
+                    currentUserId={session?.user?.id}
+                    isPlanned={isPlanned && !isSearching}
+                    monthLabel={monthLabel}
+                    onCategoryClick={showCategory}
+                  />
+                ))}
             </div>
           )}
         </TabsContent>

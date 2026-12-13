@@ -18,6 +18,8 @@ interface TransactionListProps {
   transactions: TransactionWithCategory[];
   type: 'income' | 'expense';
   onEdit: (transaction: TransactionWithCategory) => void;
+  /** Makes the category a link to every transaction in it. */
+  onCategoryClick?: (categoryId: string) => void;
   onDelete: (request: TransactionDeleteRequest) => void;
   isDeleting?: boolean;
   hasPartner?: boolean;
@@ -32,6 +34,7 @@ export function TransactionList({
   transactions,
   type,
   onEdit,
+  onCategoryClick,
   onDelete,
   isDeleting = false,
   hasPartner = false,
@@ -181,10 +184,21 @@ export function TransactionList({
                     </div>
                     <div className="flex flex-col gap-1 mt-1 text-xs text-muted-foreground">
                       <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
-                        <span className="truncate">{getCategoryDisplayName(transaction.category, t)}</span>
+                        {onCategoryClick ? (
+                          <button
+                            type="button"
+                            onClick={() => onCategoryClick(transaction.categoryId)}
+                            title={t('transactions_search_category', { category: getCategoryDisplayName(transaction.category, t) })}
+                            className="cursor-pointer truncate text-left underline-offset-2 hover:text-foreground hover:underline"
+                          >
+                            {getCategoryDisplayName(transaction.category, t)}
+                          </button>
+                        ) : (
+                          <span className="truncate">{getCategoryDisplayName(transaction.category, t)}</span>
+                        )}
                         <div className="flex items-center gap-1 shrink-0">
                           <HugeiconsIcon icon={Calendar01Icon} className="h-3 w-3" />
-                          <span>{format(new Date(transaction.date), 'dd/MM', { locale: fr })}</span>
+                          <span>{format(new Date(transaction.date), transaction.date.startsWith(String(new Date().getFullYear())) ? 'dd/MM' : 'dd/MM/yy', { locale: fr })}</span>
                         </div>
                       </div>
                       {transaction.createdBy && hasPartner && (

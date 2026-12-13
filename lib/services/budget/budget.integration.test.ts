@@ -114,4 +114,37 @@ describe.skipIf(!process.env.MEFFIN_INTEGRATION_DATABASE_URL)('budget with Postg
       .where(and(eq(transactions.userId, userId), eq(transactions.description, 'Rent (Monthly Budget)')));
     expect(legacy.voided).toBe(true);
   });
+
+  it('searches every month by text or amount, without voided rows or a partner\'s private ones', async () => {
+    const partnerId = crypto.randomUUID();
+    await database.insert(users).values({ id: partnerId, name: 'Partner', email: `${partnerId}@example.invalid` });
+    try {
+      await insert({ monthKey: current - 14, description: 'Zq Netflix', amount: '12.50' });
+      await insert({ monthKey: current, description: 'Zq NETFLIX', amount: '13.49' });
+      await insert({ monthKey: current, description: 'Zq Netflix gone', voided: true });
+      await insert({ monthKey: current, description: 'Zq Netflix gift', createdBy: partnerId, isPrivate: true });
+      await insert({ monthKey: current, description: 'Zq 50% off', amount: '7' });
+      await insert({ monthKey: current, description: 'Zq Netflix refund', amount: '13.49', categoryId: 'default_salary' });
+
+      const search = (query: string, limit?: number) => budget.searchEntries(viewer(), { query, limit });
+
+      const netflix = await search('zq netflix');
+      expect(netflix.entries.map(entry => entry.description).sort()).toEqual(['Zq NETFLIX', 'Zq Netflix', 'Zq Netflix refund']);
+      expect(netflix.totals).toEqual({ expense: 25.99, income: 13.49 });
+      expect((await search('12,50')).entries.map(entry => entry.description)).toEqual(['Zq Netflix']);
+      // A % in the query is text, not a wildcard.
+      expect((await search('zq%')).entries).toEqual([]);
+      // Count and totals cover every match, past the limit.
+      expect(await search('zq', 2)).toMatchObject({ count: 4, truncated: true, entries: { length: 2 }, totals: { expense: 32.99 } });
+      const inCategory = await budget.searchEntries(viewer(), { query: 'zq', categoryId: 'default_salary' });
+      expect(inCategory.entries.map(entry => entry.description)).toEqual(['Zq Netflix refund']);
+
+      // The partner sees their own private row.
+      const partner = await budget.searchEntries({ userId: partnerId, userIds: [userId, partnerId] }, { query: 'gift' });
+      expect(partner.entries.map(entry => entry.description)).toEqual(['Zq Netflix gift']);
+    } finally {
+      await database.delete(transactions).where(eq(transactions.createdBy, partnerId));
+      await database.delete(users).where(eq(users.id, partnerId));
+    }
+  });
 });
