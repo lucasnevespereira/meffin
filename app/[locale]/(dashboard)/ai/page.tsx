@@ -28,7 +28,7 @@ export default async function AiPage({ params }: { params: Promise<{ locale: str
         <Link href={`/${locale}/profile`} className="text-sm text-muted-foreground hover:text-foreground">← {french ? 'Profil' : 'Profile'}</Link>
         <p className="text-xs font-semibold uppercase tracking-wider text-primary">Meffin + AI</p>
         <h1 className="font-display text-3xl font-semibold">{french ? 'Votre budget, dans vos conversations' : 'Your budget, in your conversations'}</h1>
-        <p className="text-muted-foreground">{french ? 'Posez des questions sur vos finances et enregistrez des listes de courses depuis un assistant IA.' : 'Ask questions about your finances and save shopping plans from an AI assistant.'}</p>
+        <p className="text-muted-foreground">{french ? 'Posez des questions sur vos finances, ajoutez les transactions manquantes et enregistrez des listes de courses depuis un assistant IA.' : 'Ask questions about your finances, add missing transactions and save shopping plans from an AI assistant.'}</p>
       </div>
 
       <ProviderSetupSteps locale={locale} endpoint={mcpResource} />

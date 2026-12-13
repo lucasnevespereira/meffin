@@ -72,6 +72,10 @@ export async function resolveViewer(viewerId: string): Promise<Viewer | null> {
 const isVisibleTo = (viewerId: string) => (row: { isPrivate: boolean | null; createdBy: string }) =>
   !(row.isPrivate && row.createdBy !== viewerId);
 
+/** isVisibleTo, in SQL, for queries whose limit or totals must count only visible rows. */
+const visibleInSql = (viewerId: string) =>
+  or(isNull(transactions.isPrivate), eq(transactions.isPrivate, false), eq(transactions.createdBy, viewerId));
+
 /**
  * Every category the household can see: its own, plus any its transactions point at. The
  * second half matters after partners unlink: a transaction filed under the ex-partner's
@@ -332,8 +336,7 @@ export async function searchEntries(
   const where = and(
     inArray(transactions.userId, viewer.userIds),
     eq(transactions.voided, false),
-    // isVisibleTo, in SQL, so the limit and totals count only rows the viewer may see.
-    or(isNull(transactions.isPrivate), eq(transactions.isPrivate, false), eq(transactions.createdBy, viewer.userId)),
+    visibleInSql(viewer.userId),
     query
       ? or(
           ilike(transactions.description, `%${escapeLike(query)}%`),
@@ -364,6 +367,42 @@ export async function searchEntries(
     totals[lookup[group.categoryId]?.type === 'income' ? 'income' : 'expense'] += Number(group.sum ?? 0);
   }
   return { entries: rows.map(storedEntry), count: matches, truncated: matches > rows.length, totals };
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * For each candidate, a recorded transaction with the same amount within 3 days, or null.
+ * Catches a payment entered twice: once by hand, once from a bank statement. Rows the
+ * viewer can't see don't count, or the answer would reveal a partner's private spending.
+ */
+export async function findSimilarEntries(
+  viewer: Viewer,
+  candidates: { amount: number; date: string }[],
+  options: EntryOptions = {}
+): Promise<(Entry | null)[]> {
+  if (candidates.length === 0) return [];
+  // This month's recurring rows must exist to be found.
+  await loadSeries(viewer, options);
+
+  const days = candidates.map(candidate => Date.parse(candidate.date.slice(0, 10)));
+  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const rows = await db.select().from(transactions).where(and(
+    inArray(transactions.userId, viewer.userIds),
+    eq(transactions.voided, false),
+    visibleInSql(viewer.userId),
+    inArray(transactions.amount, [...new Set(candidates.map(candidate => candidate.amount.toFixed(2)))]),
+    gte(transactions.date, `${day(Math.min(...days) - 3 * DAY_MS)} 00:00:00`),
+    lte(transactions.date, `${day(Math.max(...days) + 3 * DAY_MS)} 23:59:59`)
+  ));
+
+  return candidates.map((candidate, i) => {
+    const match = rows.find(row =>
+      Number(row.amount) === Number(candidate.amount.toFixed(2)) &&
+      Math.abs(Date.parse(row.date.slice(0, 10)) - days[i]) <= 3 * DAY_MS
+    );
+    return match ? storedEntry(match) : null;
+  });
 }
 
 /**

@@ -2,7 +2,7 @@
 
 [Version française](connect-ai-assistant.fr.md)
 
-Ask your AI assistant where your money goes, compare months, or have it save a grocery list in Meffin. It takes about two minutes, once, from a computer.
+Ask your AI assistant where your money goes, compare months, check a bank statement for missing transactions, or have it save a grocery list in Meffin. It takes about two minutes, once, from a computer.
 
 You need one address:
 
@@ -43,10 +43,11 @@ Needs a paid plan. Use the ChatGPT website in your browser: adding Meffin from t
 - "Using Meffin, where did I spend the most this month, and how could I save?"
 - "Compare my spending over the last three months in Meffin."
 - "Plan groceries for €60 and save the list in Meffin."
+- "Here's my bank statement for November. Compare it with Meffin: what's missing, and which regular payments aren't set up as recurring?"
 
 ## What the assistant can do
 
-It can read the budget, transactions, and lists your account can see. A partner's private transactions stay hidden. The only thing it can create is a new shopping list. It cannot edit transactions, make payments, or move money.
+It can read the budget, transactions, and lists your account can see. A partner's private transactions stay hidden. It can add new transactions and new shopping lists. It's told to show you what it will add and wait for your yes, and it skips anything that looks like a transaction you already have. It cannot edit or delete anything, make payments, or move money.
 
 ## Troubleshooting
 

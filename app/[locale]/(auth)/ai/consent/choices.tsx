@@ -35,6 +35,7 @@ export function ConsentChoices({ clientName, accountEmail, canWrite, sharesIdent
         <ul className="list-disc pl-5 space-y-2 text-muted-foreground">
           <li>{french ? 'Lire votre budget, vos dépenses et vos listes, selon les règles de partage de Meffin.' : 'Read your budget, spending, and lists under Meffin’s sharing rules.'}</li>
           {sharesIdentity && <li>{french ? 'Voir votre nom et votre adresse e-mail Meffin pour identifier votre compte.' : 'See your Meffin name and email to identify your account.'}</li>}
+          {canWrite && <li>{french ? 'Ajouter des transactions, par exemple celles qui manquent par rapport à un relevé bancaire.' : 'Add transactions, for example ones missing from a bank statement.'}</li>}
           {canWrite && <li>{french ? 'Créer de nouvelles listes de courses avec des prix estimés et un budget cible.' : 'Create shopping lists with estimated prices and a target budget.'}</li>}
         </ul>
         <p className="text-xs text-muted-foreground">{french ? 'Les données demandées seront transmises à cette application. N’autorisez l’accès que si vous avez lancé cette connexion. Meffin ne communique jamais votre mot de passe.' : 'Requested data will be sent to this app. Only allow access if you started this connection. Meffin never shares your password.'}</p>

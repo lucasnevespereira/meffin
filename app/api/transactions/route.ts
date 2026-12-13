@@ -14,11 +14,9 @@ import {
   searchEntries,
   type SearchResult,
 } from '@/lib/services/budget/budget';
-import { monthKey, monthKeyFromDateString, occurrenceDate, dayOfMonth } from '@/lib/services/budget/keys';
+import { monthKey } from '@/lib/services/budget/keys';
 import {
-  canonicalEndDate,
-  resolveEndMonth,
-  resolveOccurrenceMonth,
+  planNewTransaction,
 } from '@/lib/services/budget/schedule';
 import { canUseCategory } from '@/lib/services/categories/access';
 
@@ -120,45 +118,16 @@ export async function POST(request: NextRequest) {
     }
 
     const id = crypto.randomUUID();
-    const requestedDate = validatedData.date.toISOString();
-    // `repeatType` is the discriminator, not `isFixed` — the latter has no constraint and
-    // legacy rows disagree with it.
-    const isSeries = validatedData.repeatType !== 'once';
-    // A monthly series backdated to last year would otherwise project into every month
-    // since, rewriting months the user already reconciled. Annual keeps its date: the
-    // renewal month is the whole point, and annuals never materialize.
-    const requestedKey = monthKeyFromDateString(requestedDate);
+    const plan = planNewTransaction({
+      date: validatedData.date.toISOString(),
+      repeatType: validatedData.repeatType,
+      endDate: validatedData.endDate ? validatedData.endDate.toISOString() : null,
+    });
+    if ('error' in plan) {
+      return NextResponse.json({ error: plan.error }, { status: 400 });
+    }
+    const { date, endMonth, endDate, isSeries } = plan;
     const repeatType = validatedData.repeatType;
-    const startKey = resolveOccurrenceMonth(null, requestedKey, repeatType);
-    const date = startKey === requestedKey
-      ? requestedDate
-      : occurrenceDate(startKey, dayOfMonth(requestedDate));
-
-    const submittedEndDate = validatedData.endDate
-      ? validatedData.endDate.toISOString()
-      : null;
-    const endMonth = resolveEndMonth(
-      null,
-      startKey,
-      repeatType,
-      submittedEndDate
-    );
-
-    if (repeatType === 'until' && endMonth === null) {
-      return NextResponse.json({ error: 'End date is required' }, { status: 400 });
-    }
-    if (endMonth !== null && endMonth < startKey) {
-      return NextResponse.json({
-        error: 'End date cannot be before the first occurrence'
-      }, { status: 400 });
-    }
-
-    const endDate = canonicalEndDate(
-      endMonth,
-      repeatType,
-      date,
-      submittedEndDate
-    );
 
     const [newTransaction] = await db.insert(transactions).values({
       id,

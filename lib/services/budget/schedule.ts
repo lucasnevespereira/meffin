@@ -171,3 +171,34 @@ export function canonicalEndDate(
 
   return occurrenceDate(endMonth, preferredDay);
 }
+
+/**
+ * Where a new transaction lands and when its series ends, shared by the form's API and the
+ * AI connector so both create the same rows. `date` and `endDate` are ISO timestamps.
+ */
+export function planNewTransaction(input: {
+  date: string;
+  repeatType: RepeatType;
+  endDate: string | null;
+}): { error: string } | { date: string; endMonth: MonthKey | null; endDate: string | null; isSeries: boolean } {
+  const { repeatType } = input;
+  // A monthly series backdated to last year would otherwise project into every month
+  // since, rewriting months the user already reconciled. Annual keeps its date: the
+  // renewal month is the whole point, and annuals never materialize.
+  const requestedKey = monthKeyFromDateString(input.date);
+  const startKey = resolveOccurrenceMonth(null, requestedKey, repeatType);
+  const date = startKey === requestedKey ? input.date : occurrenceDate(startKey, dayOfMonth(input.date));
+
+  const endMonth = resolveEndMonth(null, startKey, repeatType, input.endDate);
+  if (repeatType === 'until' && endMonth === null) return { error: 'End date is required' };
+  if (endMonth !== null && endMonth < startKey) return { error: 'End date cannot be before the first occurrence' };
+
+  return {
+    date,
+    endMonth,
+    endDate: canonicalEndDate(endMonth, repeatType, date, input.endDate),
+    // `repeatType` is the discriminator, not `isFixed`: the latter has no constraint and
+    // legacy rows disagree with it.
+    isSeries: repeatType !== 'once',
+  };
+}
