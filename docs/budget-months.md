@@ -182,8 +182,8 @@ Routes are thin wrappers:
 | `GET /api/history?months=N&future=M` | `future` is optional and defaults to 0. |
 | `POST /api/transactions` | Routes on `repeatType`: `once` writes a plain row, anything else starts a series. |
 
-The API changes are backward compatible, so mobile builds already in the App Store keep
-working while newer clients can use projected months and recurrence metadata.
+The API changes are backward compatible, so older mobile clients keep working while newer
+ones can use projected months and recurrence metadata.
 
 ## Trying it locally
 

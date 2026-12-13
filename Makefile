@@ -15,7 +15,7 @@ help:
 
 db:
 	@echo "🐘 Starting PostgreSQL database..."
-	@docker-compose up -d postgres
+	@docker compose up -d postgres
 
 # One-time setup for contributors
 setup: db
@@ -31,6 +31,10 @@ dev: setup
 	@pnpm run dev
 
 
+migrate:
+	@echo "🧬 Generating a migration from schema changes..."
+	@pnpm run db:generate
+
 seed:
 	@echo "🌱 Seeding example transactions..."
 	@pnpm run seed:demo
@@ -42,8 +46,8 @@ build:
 clean:
 	@echo "🧹 Cleaning up..."
 	@rm -rf .next node_modules
-	@docker-compose down -v
+	@docker compose down -v
 
 down:
 	@echo "🛑 Stopping all services..."
-	@docker-compose down
+	@docker compose down
