@@ -3,7 +3,7 @@ import { transactions, categories, users } from '@/lib/db/schema';
 import { eq, and, or, gte, lte, desc, ilike, inArray, isNotNull, isNull, count, sum } from 'drizzle-orm';
 import { DEFAULT_CATEGORIES } from '@/lib/default-categories';
 import { Category } from '@/types';
-import { MonthKey, monthKey, newestLocalMonthKey, occurrenceDate, dayOfMonth } from './keys';
+import { MonthKey, monthKey, currentMonthKey, newestLocalMonthKey, occurrenceDate, dayOfMonth } from './keys';
 import {
   Entry,
   SeriesHead,
@@ -254,6 +254,16 @@ export async function getAnnualSeries(viewer: Viewer): Promise<Entry[]> {
     }))
     .filter(isVisibleTo(viewer.userId))
     .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** Monthly and annual series still running, as their newest occurrence. */
+export async function getRecurringSeries(viewer: Viewer, options: EntryOptions = {}): Promise<SeriesHead[]> {
+  const { heads } = await loadSeries(viewer, options);
+  const current = currentMonthKey();
+  return heads
+    .filter(head => head.endMonth === null || head.endMonth >= current)
+    .filter(isVisibleTo(viewer.userId))
+    .sort((a, b) => b.amount - a.amount);
 }
 
 function storedEntry(row: typeof transactions.$inferSelect): Entry {

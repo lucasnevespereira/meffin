@@ -126,6 +126,19 @@ export function projectSeries(
  * Annual series are stored through their next renewal, so the annual list always holds a
  * real row for it: editing that row changes the coming renewal and leaves paid years alone.
  */
+/** The first occurrence on or after `today` (`YYYY-MM-DD`), or null once the series has ended. */
+export function nextOccurrence(head: SeriesHead, today: string): string | null {
+  const day = dayOfMonth(head.date);
+  const start = Math.max(head.monthKey, monthKeyFromDateString(today));
+  // 13 months: this month's occurrence may already be past, and an annual one is a year off.
+  for (let key = start; key <= start + 12; key++) {
+    if (!isActive(head, key)) continue;
+    const date = occurrenceDate(key, day).slice(0, 10);
+    if (date >= today) return date;
+  }
+  return null;
+}
+
 export function storedThrough(head: SeriesHead, current: MonthKey): MonthKey {
   return head.cadence === 'annual' ? current + 11 : current;
 }
