@@ -90,7 +90,8 @@ export type ListFormData = {
 
 export type ListItemFormData = {
   name: string;
-  estimatedPrice?: number;
+  /** null clears a price on update. */
+  estimatedPrice?: number | null;
   categoryId: string;
 };
 
