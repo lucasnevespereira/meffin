@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { listItems, lists, mcpActionReceipts, users } from '@/lib/db/schema';
-import { getCategoryLookup, getEntries, getMonth, getRange, resolveViewer, searchEntries } from '@/lib/services/budget/budget';
-import { currentMonthKey, fromKey, monthKey } from '@/lib/services/budget/keys';
+import { getCategoryLookup, getEntries, getMonth, getRange, getRecurringSeries, resolveViewer, searchEntries } from '@/lib/services/budget/budget';
+import { currentMonthKey, dayOfMonth, fromKey, monthKey, type MonthKey } from '@/lib/services/budget/keys';
+import { nextOccurrence } from '@/lib/services/budget/project';
 
 const monthInput = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Use YYYY-MM');
 const money = z.number().finite().nonnegative().max(99_999_999.99).multipleOf(0.01);
@@ -17,6 +18,11 @@ function selectedMonth(value?: string) {
   if (!value) return fromKey(currentMonthKey());
   const [year, oneBasedMonth] = value.split('-').map(Number);
   return { year, month: oneBasedMonth - 1 };
+}
+
+function formatMonth(key: MonthKey) {
+  const { year, month } = fromKey(key);
+  return `${year}-${String(month + 1).padStart(2, '0')}`;
 }
 
 function result(value: unknown) {
@@ -123,6 +129,55 @@ export function createMeffinMcpServer(userId: string, clientId: string, scopes: 
         categoryName: categoryName(categoryId, lookup[categoryId]?.name),
         type: lookup[categoryId]?.type || 'unknown', repeats: repeatType,
       })),
+    });
+  });
+
+  server.registerTool('list_recurring', {
+    title: 'List recurring transactions',
+    description: 'List the monthly and yearly transactions Meffin repeats automatically (rent, salary, subscriptions, insurance), with amount, day and next date. Compare them with a bank statement to spot regular payments that are not set up as recurring yet. Partner transactions marked private are excluded.',
+    inputSchema: z.object({}),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, async () => {
+    const viewer = await resolveViewer(userId);
+    if (!viewer) return result({ error: 'Account no longer exists' });
+    const [series, lookup, [user]] = await Promise.all([
+      getRecurringSeries(viewer, { readOnly: true }),
+      getCategoryLookup(viewer.userIds),
+      db.select({ currency: users.currency }).from(users).where(eq(users.id, userId)).limit(1),
+    ]);
+    // ponytail: UTC today, so the next date can be a day early or late for the user.
+    const today = new Date().toISOString().slice(0, 10);
+    return result({
+      currency: user?.currency || 'EUR',
+      recurring: series.map((head) => ({
+        seriesId: head.seriesId,
+        description: head.description,
+        amount: head.amount,
+        type: lookup[head.categoryId]?.type || 'unknown',
+        categoryId: head.categoryId,
+        categoryName: categoryName(head.categoryId, lookup[head.categoryId]?.name),
+        repeats: head.cadence === 'annual' ? 'yearly' : 'monthly',
+        dayOfMonth: dayOfMonth(head.date),
+        nextDate: nextOccurrence(head, today),
+        lastMonth: head.endMonth === null ? null : formatMonth(head.endMonth),
+      })),
+      note: 'Amounts are per occurrence. lastMonth is when a series stops; null means it repeats until changed.',
+    });
+  });
+
+  server.registerTool('list_categories', {
+    title: 'List categories',
+    description: 'List the income and expense categories, the defaults and the household’s own, with the ids that other tools take as categoryId.',
+    inputSchema: z.object({}),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, async () => {
+    const viewer = await resolveViewer(userId);
+    if (!viewer) return result({ error: 'Account no longer exists' });
+    const lookup = await getCategoryLookup(viewer.userIds);
+    return result({
+      categories: Object.values(lookup)
+        .map(({ id, name, type }) => ({ id, name: categoryName(id, name), type, isDefault: id.startsWith('default_') }))
+        .sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name)),
     });
   });
 

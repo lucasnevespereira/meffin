@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { monthKey, clampDay, occurrenceDate, monthKeyFromDateString, dayOfMonth, newestLocalMonthKey, oldestLocalMonthKey } from './keys';
-import { projectSeries, pendingMonths, storedThrough, occupiedKey, SeriesHead } from './project';
+import { projectSeries, pendingMonths, storedThrough, occupiedKey, nextOccurrence, SeriesHead } from './project';
 import {
   canonicalEndDate,
   fixedDurationEndDate,
@@ -76,6 +76,26 @@ describe('month keys', () => {
 
   it('matches the shape Postgres returns, so entries sort consistently', () => {
     expect(occurrenceDate(monthKey(2026, 7), 5)).toBe('2026-08-05 12:00:00');
+  });
+});
+
+describe('next occurrence', () => {
+  it('is this month while the day is still ahead, next month once it has passed', () => {
+    expect(nextOccurrence(head(), '2026-07-05')).toBe('2026-07-05');
+    expect(nextOccurrence(head(), '2026-07-06')).toBe('2026-08-05');
+  });
+
+  it('keeps a day-31 series inside short months', () => {
+    expect(nextOccurrence(head({ date: '2026-01-31 12:00:00', monthKey: monthKey(2026, 0) }), '2026-02-01')).toBe('2026-02-28');
+  });
+
+  it('finds an annual renewal up to a year away', () => {
+    const insurance = head({ cadence: 'annual', repeatType: 'annual', monthKey: monthKey(2027, 1), date: '2027-02-10 12:00:00' });
+    expect(nextOccurrence(insurance, '2026-03-01')).toBe('2027-02-10');
+  });
+
+  it('is null after the series ends', () => {
+    expect(nextOccurrence(head({ endMonth: JUL_2026 }), '2026-07-06')).toBeNull();
   });
 });
 
