@@ -89,11 +89,12 @@ export async function PUT(
       }, { status: 403 });
     }
 
+    // Keeping the current category adds no new reference, so it needs no check. It may
+    // be archived, or belong to a partner who has since unlinked.
     const keepsCurrentCategory = validatedData.categoryId === existing.categoryId;
-    if (!await canUseCategory({
+    if (!keepsCurrentCategory && !await canUseCategory({
       categoryId: validatedData.categoryId,
       userIds,
-      includeArchived: keepsCurrentCategory,
     })) {
       return NextResponse.json({ error: 'Invalid category' }, { status: 400 });
     }
@@ -250,6 +251,7 @@ export async function DELETE(
       seriesId: transactions.seriesId,
       monthKey: transactions.monthKey,
       date: transactions.date,
+      repeatType: transactions.repeatType,
     })
       .from(transactions)
       .where(and(
@@ -294,7 +296,8 @@ export async function DELETE(
           await tx.update(transactions)
             .set({
               isFixed: true,
-              repeatType: 'until',
+              // An annual series keeps its cadence; its bound lives in end_month.
+              repeatType: existing.repeatType === 'annual' ? 'annual' : 'until',
               endDate,
               endMonth,
               updatedAt,

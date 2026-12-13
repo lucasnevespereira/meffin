@@ -104,7 +104,6 @@ export default function DashboardPage() {
           categories={data.categoryBreakdown}
           month={month}
           year={year}
-          currentUserId={session?.user?.id}
           transactionsHref={`/${locale}/transactions`}
         />
       ) : null}

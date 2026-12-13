@@ -58,11 +58,9 @@ export function TransactionList({
       };
     }
 
-    // Handle one-time transactions (including generated ones from cron)
-    if (transaction.repeatType === 'once' && !transaction.isFixed) {
-      return null;
-    }
-    
+    if (transaction.repeatType === 'once') return null;
+
+
     const now = new Date();
     const endDate = transaction.endDate ? new Date(transaction.endDate) : null;
     
@@ -169,69 +167,44 @@ export function TransactionList({
                     />
                   </div>
                   <div className="min-w-0 flex-1">
-                    {transaction.isPrivate && transaction.createdBy && transaction.createdBy.id !== currentUserId ? (
-                      <>
-                        <div className="font-semibold text-sm md:text-base truncate text-muted-foreground italic">
-                          🔒 {t('transaction_private_placeholder') || 'Private transaction'}
+                    <div className="flex items-center gap-2">
+                      <div className={`font-semibold text-sm md:text-base truncate ${
+                        transaction.source === 'projected' ? 'text-muted-foreground' : ''
+                      }`}>
+                        {transaction.description}
+                      </div>
+                      {transaction.source === 'projected' && (
+                        <span className="shrink-0 rounded-full border border-border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          {t('month_planned')}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-col gap-1 mt-1 text-xs text-muted-foreground">
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
+                        <span className="truncate">{getCategoryDisplayName(transaction.category, t)}</span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <HugeiconsIcon icon={Calendar01Icon} className="h-3 w-3" />
+                          <span>{format(new Date(transaction.date), 'dd/MM', { locale: fr })}</span>
                         </div>
-                        <div className="flex flex-col gap-1 mt-1 text-xs text-muted-foreground">
-                          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
-                            <span className="truncate italic">{t('transaction_private_category') || 'Private category'}</span>
-                            <div className="flex items-center gap-1 shrink-0">
-                              <HugeiconsIcon icon={Calendar01Icon} className="h-3 w-3" />
-                              <span>{format(new Date(transaction.date), 'dd/MM', { locale: fr })}</span>
-                            </div>
+                      </div>
+                      {transaction.createdBy && hasPartner && (
+                        <div className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                          <HugeiconsIcon icon={UserIcon} className="h-3 w-3" />
+                          <span className="font-medium">{t('transaction_created_by')} {transaction.createdBy.name}</span>
+                        </div>
+                      )}
+                      {(() => {
+                        const recurringInfo = getRecurringInfo(transaction);
+                        if (!recurringInfo) return null;
+                        
+                        return (
+                          <div className={`flex items-center gap-1 ${recurringInfo.color}`}>
+                            <HugeiconsIcon icon={recurringInfo.icon} className="h-3 w-3" />
+                            <span className="font-medium">{recurringInfo.text}</span>
                           </div>
-                          {transaction.createdBy && hasPartner && (
-                            <div className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                              <HugeiconsIcon icon={UserIcon} className="h-3 w-3" />
-                              <span className="font-medium">{t('transaction_created_by')} {transaction.createdBy.name}</span>
-                            </div>
-                          )}
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <div className="flex items-center gap-2">
-                          <div className={`font-semibold text-sm md:text-base truncate ${
-                            transaction.source === 'projected' ? 'text-muted-foreground' : ''
-                          }`}>
-                            {transaction.description}
-                          </div>
-                          {transaction.source === 'projected' && (
-                            <span className="shrink-0 rounded-full border border-border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                              {t('month_planned')}
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex flex-col gap-1 mt-1 text-xs text-muted-foreground">
-                          <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3">
-                            <span className="truncate">{getCategoryDisplayName(transaction.category, t)}</span>
-                            <div className="flex items-center gap-1 shrink-0">
-                              <HugeiconsIcon icon={Calendar01Icon} className="h-3 w-3" />
-                              <span>{format(new Date(transaction.date), 'dd/MM', { locale: fr })}</span>
-                            </div>
-                          </div>
-                          {transaction.createdBy && hasPartner && (
-                            <div className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                              <HugeiconsIcon icon={UserIcon} className="h-3 w-3" />
-                              <span className="font-medium">{t('transaction_created_by')} {transaction.createdBy.name}</span>
-                            </div>
-                          )}
-                          {(() => {
-                            const recurringInfo = getRecurringInfo(transaction);
-                            if (!recurringInfo) return null;
-                            
-                            return (
-                              <div className={`flex items-center gap-1 ${recurringInfo.color}`}>
-                                <HugeiconsIcon icon={recurringInfo.icon} className="h-3 w-3" />
-                                <span className="font-medium">{recurringInfo.text}</span>
-                              </div>
-                            );
-                          })()}
-                        </div>
-                      </>
-                    )}
+                        );
+                      })()}
+                    </div>
                   </div>
                 </div>
 

@@ -91,9 +91,10 @@ type ExistingSchedule = {
 /**
  * Resolves the occurrence month accepted by the update API.
  *
- * Monthly occurrences cannot move between months because another occurrence may already
- * occupy the target month. Annual rows are different: one row represents the entire
- * series, so moving its renewal month is both safe and expected.
+ * A monthly occurrence can't move: another occurrence may already occupy the target
+ * month. An annual one can change month within its own year, which moves the renewal
+ * month for the years after it. Each year holds at most one renewal, so that never
+ * collides.
  */
 export function resolveOccurrenceMonth(
   existing: ExistingSchedule | null,
@@ -104,7 +105,9 @@ export function resolveOccurrenceMonth(
   if (existing?.seriesId) {
     const remainsAnnual =
       existing.repeatType === 'annual' && nextRepeatType === 'annual';
-    return remainsAnnual ? submittedMonth : existing.monthKey;
+    return remainsAnnual
+      ? monthKey(fromKey(existing.monthKey).year, fromKey(submittedMonth).month)
+      : existing.monthKey;
   }
 
   return nextRepeatType === 'once' || nextRepeatType === 'annual'
@@ -128,8 +131,13 @@ export function resolveEndMonth(
     return existing?.seriesId ? existing.monthKey : null;
   }
 
-  if (nextRepeatType === 'forever' || nextRepeatType === 'annual') {
+  if (nextRepeatType === 'forever') {
     return null;
+  }
+
+  if (nextRepeatType === 'annual') {
+    // The form can't express a stopped annual series, so an edit keeps its bound.
+    return existing?.seriesId && existing.repeatType === 'annual' ? existing.endMonth : null;
   }
 
   const fixedEnd = fixedDurationEndMonth(occurrenceMonth, nextRepeatType);

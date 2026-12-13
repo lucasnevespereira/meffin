@@ -1,29 +1,9 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { Category } from '@/types';
+import type { MonthView } from '@/lib/services/budget/budget';
 
-interface MonthlyBalance {
-  balance: number;
-  income: number;
-  expenses: number;
-}
-
-interface CategorySummary {
-  categoryId: string;
-  category: Category;
-  total: number;
-  transactionCount: number;
-}
-
-interface DashboardData {
-  balance: MonthlyBalance;
-  categoryBreakdown: CategorySummary[];
-  month: number;
-  year: number;
-}
-
-async function fetchDashboardData(month?: number, year?: number): Promise<DashboardData> {
+async function fetchDashboardData(month?: number, year?: number): Promise<MonthView> {
   const params = new URLSearchParams();
   if (month !== undefined) params.append('month', month.toString());
   if (year !== undefined) params.append('year', year.toString());

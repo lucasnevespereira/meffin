@@ -2,7 +2,7 @@
 
 import { useQuery, useMutation, useQueryClient, UseQueryResult } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ListWithItems, ListItemWithCategory } from '@/types';
+import { ListWithItems, ListItemWithCategory, ListItemFormData } from '@/types';
 import { useI18n } from '@/locales/client';
 
 // Helper function to extract user-friendly error messages
@@ -129,12 +129,7 @@ async function deleteList(id: string): Promise<{ success: boolean }> {
 }
 
 // Create list item
-async function createListItem(listId: string, data: {
-  name: string;
-  estimatedPrice?: number;
-  categoryId?: string;
-  notes?: string;
-}): Promise<{ item: ListItemWithCategory }> {
+async function createListItem(listId: string, data: ListItemFormData): Promise<{ item: ListItemWithCategory }> {
   const response = await fetch(`/api/lists/${listId}/items`, {
     method: 'POST',
     headers: {
@@ -153,12 +148,7 @@ async function createListItem(listId: string, data: {
 }
 
 // Update list item
-async function updateListItem(listId: string, itemId: string, data: {
-  name?: string;
-  estimatedPrice?: number;
-  categoryId?: string;
-  notes?: string;
-}): Promise<{ item: ListItemWithCategory }> {
+async function updateListItem(listId: string, itemId: string, data: ListItemFormData): Promise<{ item: ListItemWithCategory }> {
   const response = await fetch(`/api/lists/${listId}/items/${itemId}`, {
     method: 'PUT',
     headers: {
@@ -306,12 +296,7 @@ export function useCreateListItem() {
   return useMutation({
     mutationFn: ({ listId, data }: {
       listId: string;
-      data: {
-        name: string;
-        estimatedPrice?: number;
-        categoryId?: string;
-        notes?: string;
-      }
+      data: ListItemFormData
     }) => createListItem(listId, data),
     onSuccess: (result, variables) => {
       queryClient.invalidateQueries({ queryKey: ['lists'] });
@@ -334,12 +319,7 @@ export function useUpdateListItem() {
     mutationFn: ({ listId, itemId, data }: {
       listId: string;
       itemId: string;
-      data: {
-        name?: string;
-        estimatedPrice?: number;
-        categoryId?: string;
-        notes?: string;
-      }
+      data: ListItemFormData
     }) => updateListItem(listId, itemId, data),
     onSuccess: (result, variables) => {
       queryClient.invalidateQueries({ queryKey: ['lists'] });

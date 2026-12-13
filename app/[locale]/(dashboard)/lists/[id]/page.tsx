@@ -34,8 +34,8 @@ import {
 } from '@/hooks/useLists';
 import { useCategories } from '@/hooks/useCategories';
 import { ListForm, ListFormData } from '@/components/forms/ListForm';
-import { ListItemForm, ListItemFormData } from '@/components/forms/ListItemForm';
-import { ListItemWithCategory } from '@/types';
+import { ListItemForm } from '@/components/forms/ListItemForm';
+import { ListItemWithCategory, ListItemFormData } from '@/types';
 
 export default function ListDetailPage() {
   const t = useI18n();

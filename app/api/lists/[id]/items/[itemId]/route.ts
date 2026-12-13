@@ -8,7 +8,7 @@ import { canUseCategory } from '@/lib/services/categories/access';
 
 const updateItemSchema = z.object({
   name: z.string().min(1, 'Name is required'),
-  estimatedPrice: z.number().positive().optional(),
+  estimatedPrice: z.number().positive().nullish(),
   categoryId: z.string().min(1, 'Category ID is required'),
 });
 
@@ -88,7 +88,10 @@ export async function PUT(
     const [updatedItem] = await db.update(listItems)
       .set({
         name: validatedData.name,
-        estimatedPrice: validatedData.estimatedPrice?.toString(),
+        // null clears the price; leaving it out keeps it, for clients that don't send it.
+        estimatedPrice: validatedData.estimatedPrice === undefined
+          ? undefined
+          : validatedData.estimatedPrice?.toString() ?? null,
         categoryId: validatedData.categoryId,
         updatedAt: new Date().toISOString(),
       })

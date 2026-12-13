@@ -4,11 +4,11 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { AnalyticsDownIcon, AnalyticsUpIcon, ArrowUpRight01Icon, CircleIcon } from "@hugeicons/core-free-icons";
 import Link from 'next/link';
 import { useI18n } from '@/locales/client';
-import { MonthlyBalance } from '@/types';
+import type { MonthView } from '@/lib/services/budget/budget';
 import { useFormatCurrency } from '@/lib/currency-utils';
 
 interface BalanceCardsProps {
-  balance: MonthlyBalance;
+  balance: MonthView['balance'];
   monthLabel: string;
   trendsHref: string;
   /** A month that hasn't happened yet: the figures are expectations, not a record. */
