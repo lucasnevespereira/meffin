@@ -71,6 +71,13 @@
       "when": 1793219212591,
       "tag": "0009_brown_true_believers",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797153136519,
+      "tag": "0010_void_legacy_generated_rows",
+      "breakpoints": true
     }
   ]
 }
