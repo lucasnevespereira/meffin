@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Fredoka, Nunito } from "next/font/google";
+import localFont from "next/font/local";
 import "../globals.css";
 import { QueryProvider } from "@/components/providers/QueryProvider";
 import { I18nProviderClient } from "@/locales/client";
@@ -7,15 +7,17 @@ import { Toaster } from "@/components/ui/sonner";
 import { ThemeProvider } from "@/components/theme-provider";
 
 // Nunito for body text, Fredoka for display/headings — matches the mobile app.
-const nunito = Nunito({
+// Bundled rather than next/font/google: Google sometimes serves font URLs with `&` in
+// them, which Turbopack can't resolve, and the build fails.
+const nunito = localFont({
+  src: "../../node_modules/@fontsource-variable/nunito/files/nunito-latin-wght-normal.woff2",
   variable: "--font-sans",
-  subsets: ["latin"],
-  weight: ["400", "600", "700"],
+  weight: "200 1000",
 });
-const fredoka = Fredoka({
+const fredoka = localFont({
+  src: "../../node_modules/@fontsource-variable/fredoka/files/fredoka-latin-wght-normal.woff2",
   variable: "--font-display",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: "300 700",
 });
 
 export const metadata: Metadata = {
