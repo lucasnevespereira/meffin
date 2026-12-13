@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { resolveViewer, getRange } from '@/lib/services/budget/budget';
-import { currentMonthKey } from '@/lib/services/budget/keys';
+import { currentMonthKey, monthKey } from '@/lib/services/budget/keys';
 
 const MAX_SPAN = 36;
 
@@ -22,7 +22,14 @@ export async function GET(request: NextRequest) {
     const requestedFuture = Number.isInteger(futureParam) && futureParam >= 0 ? futureParam : 0;
     const future = Math.min(requestedFuture, MAX_SPAN - months);
 
-    const current = currentMonthKey();
+    // The client's own current month, like the dashboard's month/year. Near midnight on
+    // the 1st the server's UTC month is a different one for half the world.
+    const monthParam = parseInt(url.searchParams.get('month') ?? '');
+    const yearParam = parseInt(url.searchParams.get('year') ?? '');
+    const current = Number.isInteger(monthParam) && monthParam >= 0 && monthParam <= 11 &&
+      Number.isInteger(yearParam) && yearParam >= 1970 && yearParam <= 9999
+      ? monthKey(yearParam, monthParam)
+      : currentMonthKey();
     const viewer = await resolveViewer(session.user.id);
     if (!viewer) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });

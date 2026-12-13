@@ -9,6 +9,8 @@ import { canUseCategory } from '@/lib/services/categories/access';
 const checkItemSchema = z.object({
   actualPrice: z.number().positive().optional(),
   isChecked: z.boolean(),
+  /** The user's local date (YYYY-MM-DD). Older clients don't send it. */
+  date: z.iso.date().optional(),
 });
 
 export async function POST(
@@ -98,7 +100,8 @@ export async function POST(
             categoryId: item.categoryId,
             description: item.name,
             amount: amount.toString(),
-            date: new Date().toISOString(),
+            // Noon UTC on the user's calendar day, the same as the transaction form.
+            date: validatedData.date ? `${validatedData.date}T12:00:00.000Z` : new Date().toISOString(),
             isFixed: false,
             isPrivate: false,
             repeatType: 'once',

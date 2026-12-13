@@ -11,7 +11,14 @@ export type HistoryPoint = {
 };
 
 async function fetchHistory(months: number, future: number): Promise<{ history: HistoryPoint[] }> {
-  const response = await fetch(`/api/history?months=${months}&future=${future}`, {
+  const now = new Date();
+  const params = new URLSearchParams({
+    months: String(months),
+    future: String(future),
+    month: String(now.getMonth()),
+    year: String(now.getFullYear()),
+  });
+  const response = await fetch(`/api/history?${params}`, {
     credentials: 'include',
   });
 

@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient, UseQueryResult } from '@tanstack
 import { toast } from 'sonner';
 import { ListWithItems, ListItemWithCategory, ListItemFormData } from '@/types';
 import { useI18n } from '@/locales/client';
+import { localDateString } from '@/lib/utils';
 
 // Helper function to extract user-friendly error messages
 function getErrorMessage(error: Error, t: ReturnType<typeof useI18n>): string {
@@ -196,7 +197,8 @@ async function toggleListItem(listId: string, itemId: string, data: {
       'Content-Type': 'application/json',
     },
     credentials: 'include',
-    body: JSON.stringify(data),
+    // The expense is dated today in the user's timezone, not the server's.
+    body: JSON.stringify({ ...data, date: localDateString() }),
   });
 
   if (!response.ok) {

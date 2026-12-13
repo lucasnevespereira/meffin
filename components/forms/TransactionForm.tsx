@@ -25,6 +25,7 @@ import { Badge } from '@/components/ui/badge';
 import { TransactionFormData, Category, RepeatType } from '@/types';
 import { useSession } from '@/lib/auth-client';
 import { getCategoryDisplayName } from '@/lib/category-utils';
+import { localDateString } from '@/lib/utils';
 import {
   fixedDurationEndDate,
   fixedDurationMonths,
@@ -57,9 +58,6 @@ type TransactionFormInput = {
   isPrivate?: boolean;
 };
 
-const pad = (value: number) => String(value).padStart(2, '0');
-const toDateInput = (date: Date) =>
-  `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 /** Noon, so no downstream timezone conversion can move it to the neighbouring day. */
 const fromDateInput = (value: string) => {
   const [year, month, day] = value.split('-').map(Number);
@@ -111,15 +109,15 @@ export function TransactionForm({
       description: initialData.description,
       amount: initialData.amount,
       categoryId: initialData.categoryId,
-      startDate: toDateInput(initialData.date),
+      startDate: localDateString(initialData.date),
       repeatType: initialData.repeatType,
-      customEndDate: initialData.endDate ? toDateInput(initialData.endDate) : '',
+      customEndDate: initialData.endDate ? localDateString(initialData.endDate) : '',
       isPrivate: initialData.isPrivate,
     } : {
       description: '',
       amount: 0,
       categoryId: '',
-      startDate: toDateInput(new Date()),
+      startDate: localDateString(new Date()),
       repeatType: 'once',
       customEndDate: '',
       isPrivate: false,
