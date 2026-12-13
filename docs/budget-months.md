@@ -29,6 +29,10 @@ transaction carries on as normal from the next one.
 **Stopping something for good.** Either set an end date, or switch it to *One-time*, which
 ends the series at the month you're editing.
 
+**Annual bills.** The *Annual* tab lists each yearly transaction by its next renewal. Editing
+it changes that renewal and the ones after; years already paid keep what you paid. Deleting
+it there stops the renewals and keeps the history.
+
 ## Reading a future month
 
 Future months mark themselves. The month switcher shows a **Planned** chip, and each
@@ -110,17 +114,24 @@ So gaps stay gaps and are never retroactively filled.
 
 ## Annual transactions
 
-Annual is the exception: it was never materialised and still isn't. One row stands in for
-every renewal, which is why an annual transaction keeps its **real id** in every year and
-stays editable from any of them. Deleting it removes the whole thing, as it always has.
+An annual series works like a monthly one, with one row per renewal year, and one
+difference: it is stored **through its next renewal**, not just through today. That keeps a
+real, editable row for the renewal that's coming, which is what the *Annual* tab shows.
+Editing it changes that renewal and the forecast after it, while past years keep the amount
+actually paid. Deleting it with the default scope voids that renewal and ends the series
+the month before, so the history stays.
 
-The one fix here: an annual transaction no longer appears in years *before* it started.
-The dashboard used to match on month while ignoring the year.
+An annual occurrence can change month, but only within its own year. Each year holds one
+renewal at most, so that never collides with another row.
+
+Before this, one row stood in for every year, so a price change rewrote every past year and
+deleting it erased them all.
 
 ## Storage
 
-Rows are written for every month up to and including the current one, one per series per
-month — the same rate the cron produced. **Projection did not reduce that.** Future months
+Monthly series are written for every month up to and including the current one, one row
+per series per month — the same rate the cron produced. Annual series add one row a year,
+written up to a year ahead. **Projection did not reduce that.** Future months
 cost nothing, but the cron never wrote future months either.
 
 ```
@@ -150,7 +161,7 @@ over-the-air update path to fix them.
 lib/services/budget/
   keys.ts      month-key arithmetic, day clamping (31st → 28th in February)
   project.ts   pure projection — no database, no session, no clock
-  budget.ts    the IO boundary: getEntries, getRange, getMonth, materializeThrough
+  budget.ts    the IO boundary: getEntries, getRange, getMonth, getAnnualSeries
 ```
 
 `project.ts` is where the recurrence rules live and it takes everything as an argument,
@@ -167,7 +178,7 @@ Routes are thin wrappers:
 |---|---|
 | `GET /api/dashboard?month=&year=` | Any month, past or future. |
 | `GET /api/transactions?month=&year=` | Adds `source: "actual" \| "projected"`. |
-| `GET /api/transactions?annual=true` | Unchanged: one real row per annual transaction. |
+| `GET /api/transactions?annual=true` | One entry per annual series still renewing: its next renewal, a real row. |
 | `GET /api/history?months=N&future=M` | `future` is optional and defaults to 0. |
 | `POST /api/transactions` | Routes on `repeatType`: `once` writes a plain row, anything else starts a series. |
 
@@ -206,6 +217,11 @@ mismatch are expected, and both are bugs the migration fixes:
   After migrating they stop when they were supposed to, which to an affected user looks
   like transactions disappearing. Worth a line in the release notes.
 - **Annual transactions shown before they started**, per the dashboard fix above.
+
+The `0010` migration voids rows an early cron wrote with a "(Monthly Budget)" or
+"(Annual Renewal)" marker. The dashboard never counted them but the list showed them, so
+those months didn't add up. They're voided, not deleted: setting `voided` back to `false`
+restores them.
 
 The `0006` migration writes an unconstrained `transactions_pre_series_backup` table before
 touching anything. Restrict access to it like the source table and drop it once the release

@@ -67,20 +67,13 @@ export async function GET(request: NextRequest) {
       getCreators(viewer.userIds),
     ]);
 
-    const rows = isAnnualQuery
-      ? (await getAnnualSeries(viewer)).map(row => ({
-          ...row,
-          amount: row.amount,
-          source: 'actual' as const,
-        }))
-      : (await getEntries(viewer, monthKey(year, month), monthKey(year, month))).map(entry => ({
-          ...entry,
-          amount: entry.amount.toString(),
-        }));
+    const entries = isAnnualQuery
+      ? await getAnnualSeries(viewer)
+      : await getEntries(viewer, monthKey(year, month), monthKey(year, month));
 
-    const transactionsWithCategories = rows.map(row => ({
+    const transactionsWithCategories = entries.map(row => ({
       ...row,
-      categoryId: row.categoryId,
+      amount: row.amount.toString(),
       createdBy: creators[row.createdBy] ?? null,
       category: lookup[row.categoryId] ?? { ...UNKNOWN_CATEGORY, id: row.categoryId },
     }));

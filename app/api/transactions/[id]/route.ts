@@ -250,6 +250,7 @@ export async function DELETE(
       seriesId: transactions.seriesId,
       monthKey: transactions.monthKey,
       date: transactions.date,
+      repeatType: transactions.repeatType,
     })
       .from(transactions)
       .where(and(
@@ -294,7 +295,8 @@ export async function DELETE(
           await tx.update(transactions)
             .set({
               isFixed: true,
-              repeatType: 'until',
+              // An annual series keeps its cadence; its bound lives in end_month.
+              repeatType: existing.repeatType === 'annual' ? 'annual' : 'until',
               endDate,
               endMonth,
               updatedAt,

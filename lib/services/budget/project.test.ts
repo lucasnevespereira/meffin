@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { monthKey, clampDay, occurrenceDate, monthKeyFromDateString, dayOfMonth, newestLocalMonthKey, oldestLocalMonthKey } from './keys';
-import { projectSeries, missingMonths, occupiedKey, SeriesHead } from './project';
+import { projectSeries, pendingMonths, storedThrough, occupiedKey, SeriesHead } from './project';
 import {
   canonicalEndDate,
   fixedDurationEndDate,
@@ -94,7 +94,7 @@ describe('schedule contracts', () => {
     expect(end?.getDate()).toBe(30);
   });
 
-  it('lets an annual series move its renewal month', () => {
+  it('lets an annual renewal change month within its own year', () => {
     const existing = {
       seriesId: 'annual-1',
       monthKey: monthKey(2026, 10),
@@ -105,6 +105,16 @@ describe('schedule contracts', () => {
     expect(
       resolveOccurrenceMonth(existing, monthKey(2026, 11), 'annual', JUL_2026)
     ).toBe(monthKey(2026, 11));
+    // A date from another year still lands in the renewal's own year.
+    expect(
+      resolveOccurrenceMonth(existing, monthKey(2029, 2), 'annual', JUL_2026)
+    ).toBe(monthKey(2026, 2));
+  });
+
+  it('keeps a stopped annual series stopped when edited', () => {
+    const stopped = { seriesId: 'annual-1', monthKey: monthKey(2026, 10), repeatType: 'annual', endMonth: monthKey(2027, 9) };
+    expect(resolveEndMonth(stopped, monthKey(2026, 10), 'annual', null)).toBe(monthKey(2027, 9));
+    expect(resolveEndMonth(null, monthKey(2026, 10), 'annual', null)).toBeNull();
   });
 
   it('does not let a monthly occurrence collide with another month', () => {
@@ -247,14 +257,10 @@ describe('projectSeries — annual', () => {
       description: 'Insurance',
     });
 
-  it('lands only in its renewal month, every year', () => {
+  it('lands only in its renewal month, every year after its stored row', () => {
     const entries = projectSeries([annual()], monthKey(2026, 0), monthKey(2028, 11), new Set());
 
-    expect(entries.map(e => e.monthKey)).toEqual([
-      monthKey(2026, 10),
-      monthKey(2027, 10),
-      monthKey(2028, 10),
-    ]);
+    expect(entries.map(e => e.monthKey)).toEqual([monthKey(2027, 10), monthKey(2028, 10)]);
   });
 
   it('does not appear in years before it started', () => {
@@ -265,23 +271,24 @@ describe('projectSeries — annual', () => {
     expect(entries).toEqual([]);
   });
 
-  it('keeps the real row id so it stays editable in any year', () => {
-    const entries = projectSeries([annual()], monthKey(2027, 10), monthKey(2027, 10), new Set());
+  it('forecasts later renewals like any other series', () => {
+    const [entry] = projectSeries([annual()], monthKey(2027, 10), monthKey(2027, 10), new Set());
 
-    expect(entries[0].id).toBe('row-1');
-    expect(entries[0].source).toBe('actual');
+    expect(entry.id).toBe(`p_series-1_${monthKey(2027, 10)}`);
+    expect(entry.source).toBe('projected');
   });
 
-  it('ignores occupancy — one row stands in for every renewal', () => {
-    const entries = projectSeries([annual()], monthKey(2026, 10), monthKey(2026, 10), occupy(monthKey(2026, 10)));
+  it('is stored through its next renewal, so that renewal is always a real row', () => {
+    const now = monthKey(2027, 1); // February 2027, last renewal November 2026
+    const due = pendingMonths(annual(), 0, storedThrough(annual(), now), new Set());
 
-    expect(entries).toHaveLength(1);
+    expect(due).toEqual([monthKey(2027, 10)]);
   });
 });
 
-describe('missingMonths', () => {
+describe('pendingMonths', () => {
   it('lists the months a series still owes rows for', () => {
-    expect(missingMonths(head(), JUL_2026 + 3, occupy(JUL_2026))).toEqual([
+    expect(pendingMonths(head(), 0, JUL_2026 + 3, occupy(JUL_2026))).toEqual([
       JUL_2026 + 1,
       JUL_2026 + 2,
       JUL_2026 + 3,
@@ -289,7 +296,7 @@ describe('missingMonths', () => {
   });
 
   it('skips months that already have a row', () => {
-    expect(missingMonths(head(), JUL_2026 + 3, occupy(JUL_2026, JUL_2026 + 2))).toEqual([
+    expect(pendingMonths(head(), 0, JUL_2026 + 3, occupy(JUL_2026, JUL_2026 + 2))).toEqual([
       JUL_2026 + 1,
       JUL_2026 + 3,
     ]);
@@ -297,7 +304,7 @@ describe('missingMonths', () => {
 
   it('never backfills a gap left by a deleted occurrence', () => {
     const gappy = head({ monthKey: JUL_2026 - 4, lastOccupied: JUL_2026 });
-    expect(missingMonths(gappy, JUL_2026 + 2, occupy(JUL_2026 - 4, JUL_2026))).toEqual([
+    expect(pendingMonths(gappy, 0, JUL_2026 + 2, occupy(JUL_2026 - 4, JUL_2026))).toEqual([
       JUL_2026 + 1,
       JUL_2026 + 2,
     ]);
@@ -305,15 +312,15 @@ describe('missingMonths', () => {
 
   it('stops at endMonth', () => {
     const bounded = head({ endMonth: JUL_2026 + 1 });
-    expect(missingMonths(bounded, JUL_2026 + 5, occupy(JUL_2026))).toEqual([JUL_2026 + 1]);
+    expect(pendingMonths(bounded, 0, JUL_2026 + 5, occupy(JUL_2026))).toEqual([JUL_2026 + 1]);
   });
 
-  it('never materializes an annual series', () => {
-    expect(missingMonths(head({ cadence: 'annual' }), JUL_2026 + 12, new Set())).toEqual([]);
+  it('stores monthly series only through the current month', () => {
+    expect(storedThrough(head(), JUL_2026)).toBe(JUL_2026);
   });
 
   it('returns nothing when the series is already current', () => {
-    expect(missingMonths(head(), JUL_2026, occupy(JUL_2026))).toEqual([]);
+    expect(pendingMonths(head(), 0, JUL_2026, occupy(JUL_2026))).toEqual([]);
   });
 });
 

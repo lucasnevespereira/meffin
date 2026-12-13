@@ -1,5 +1,5 @@
 import { MonthKey, fromKey, occurrenceDate, dayOfMonth, monthKeyFromDateString } from './keys';
-import { canonicalEndDate, repeatTypeOf } from './schedule';
+import { RepeatType, canonicalEndDate, repeatTypeOf } from './schedule';
 
 /**
  * Pure projection. No database, no session, no clock — everything it needs is an
@@ -31,7 +31,7 @@ export type SeriesHead = {
   amount: number;
   date: string;
   isPrivate: boolean;
-  repeatType: string | null;
+  repeatType: RepeatType;
   endDate: string | null;
 };
 
@@ -48,7 +48,7 @@ export type Entry = {
   date: string;
   isFixed: boolean;
   isPrivate: boolean;
-  repeatType: string | null;
+  repeatType: RepeatType;
   endDate: string | null;
 };
 
@@ -72,16 +72,23 @@ export function isActive(head: SeriesHead, key: MonthKey): boolean {
 }
 
 /**
- * Fills the months a series covers but has no row for.
+ * Months a series covers after its newest row, up to `through`, that have no row yet.
  *
- * `occupied` holds every `(seriesId, monthKey)` that already exists as a real row —
- * including voided ones, so deleting an occurrence keeps it deleted instead of having it
- * quietly reappear on the next read.
- *
- * Annual series are the exception: they were never materialized, so a single row has
- * always stood in for every renewal. Their occurrences keep the real row's id and count
- * as actual, which is exactly how they behave today and keeps them editable in any year.
+ * Starting after `lastOccupied` rather than the head means a deleted occurrence stays
+ * deleted and an old gap is never filled in. `occupied` holds every stored
+ * `(seriesId, monthKey)`, voided ones included.
  */
+export function pendingMonths(head: SeriesHead, from: MonthKey, through: MonthKey, occupied: Set<string>): MonthKey[] {
+  const start = Math.max(from, head.lastOccupied + 1);
+  const last = head.endMonth === null ? through : Math.min(through, head.endMonth);
+  const months: MonthKey[] = [];
+  for (let key = start; key <= last; key++) {
+    if (isActive(head, key) && !occupied.has(occupiedKey(head.seriesId, key))) months.push(key);
+  }
+  return months;
+}
+
+/** Forecast entries for the months between `from` and `to` that have no stored row. */
 export function projectSeries(
   heads: SeriesHead[],
   from: MonthKey,
@@ -91,24 +98,10 @@ export function projectSeries(
   const entries: Entry[] = [];
 
   for (const head of heads) {
-    // An annual series is a single row standing in for every renewal, so it projects from
-    // its own month. A monthly one resumes after the last month it already has a row for.
-    const start = head.cadence === 'annual'
-      ? Math.max(from, head.monthKey)
-      : Math.max(from, head.lastOccupied + 1);
-    const last = head.endMonth === null ? to : Math.min(to, head.endMonth);
-
-    for (let key = start; key <= last; key++) {
-      if (!isActive(head, key)) continue;
-
-      const isAnnual = head.cadence === 'annual';
-      // Annual series never materialize, so their one row is the occurrence for every
-      // renewal — including its own month. Honouring `occupied` there would hide it.
-      if (!isAnnual && occupied.has(occupiedKey(head.seriesId, key))) continue;
-
+    for (const key of pendingMonths(head, from, to, occupied)) {
       entries.push({
-        id: isAnnual ? head.id : projectedId(head.seriesId, key),
-        source: isAnnual ? 'actual' : 'projected',
+        id: projectedId(head.seriesId, key),
+        source: 'projected',
         seriesId: head.seriesId,
         monthKey: key,
         userId: head.userId,
@@ -116,7 +109,7 @@ export function projectSeries(
         categoryId: head.categoryId,
         description: head.description,
         amount: head.amount,
-        date: isAnnual ? head.date : occurrenceDate(key, dayOfMonth(head.date)),
+        date: occurrenceDate(key, dayOfMonth(head.date)),
         isFixed: true,
         isPrivate: head.isPrivate,
         repeatType: head.repeatType,
@@ -129,18 +122,12 @@ export function projectSeries(
 }
 
 /**
- * Months a monthly series still owes real rows for, up to and including `through`.
- * Annual series never materialize, so they produce nothing here.
+ * How far ahead a series is stored. Monthly series are stored through the current month.
+ * Annual series are stored through their next renewal, so the annual list always holds a
+ * real row for it: editing that row changes the coming renewal and leaves paid years alone.
  */
-export function missingMonths(head: SeriesHead, through: MonthKey, occupied: Set<string>): MonthKey[] {
-  if (head.cadence === 'annual') return [];
-
-  const last = head.endMonth === null ? through : Math.min(through, head.endMonth);
-  const months: MonthKey[] = [];
-  for (let key = head.lastOccupied + 1; key <= last; key++) {
-    if (!occupied.has(occupiedKey(head.seriesId, key))) months.push(key);
-  }
-  return months;
+export function storedThrough(head: SeriesHead, current: MonthKey): MonthKey {
+  return head.cadence === 'annual' ? current + 11 : current;
 }
 
 export function cadenceOf(repeatType: string | null): Cadence {
@@ -181,7 +168,7 @@ export function toSeriesHead(row: {
     amount: Number(row.amount),
     date: row.date,
     isPrivate: row.isPrivate ?? false,
-    repeatType: row.repeatType,
+    repeatType,
     endDate: canonicalEndDate(
       row.endMonth,
       repeatType,

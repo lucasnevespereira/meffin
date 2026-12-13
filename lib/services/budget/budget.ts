@@ -7,9 +7,10 @@ import { MonthKey, monthKey, newestLocalMonthKey, occurrenceDate, dayOfMonth } f
 import {
   Entry,
   SeriesHead,
+  pendingMonths,
   projectSeries,
-  missingMonths,
   occupiedKey,
+  storedThrough,
   toSeriesHead,
 } from './project';
 import { canonicalEndDate, repeatTypeOf } from './schedule';
@@ -71,14 +72,6 @@ export async function resolveViewer(viewerId: string): Promise<Viewer | null> {
 const isVisibleTo = (viewerId: string) => (row: { isPrivate: boolean | null; createdBy: string }) =>
   !(row.isPrivate && row.createdBy !== viewerId);
 
-/**
- * Rows an older version of the cron generated with a marker in the description. The
- * dashboard has always left them out of its totals while the transaction list still
- * shows them; keeping that split avoids a surprise jump in anyone's balance.
- */
-const isLegacyGenerated = (description: string) =>
-  description.includes('(Monthly Budget)') || description.includes('(Annual Renewal)');
-
 export async function getCategoryLookup(userIds: string[]): Promise<Record<string, Category>> {
   const custom = await db
     .select()
@@ -126,27 +119,6 @@ export async function getCreators(userIds: string[]): Promise<Record<string, { i
   return Object.fromEntries(rows.map(row => [row.id, row]));
 }
 
-/**
- * Annual transactions, one row each. They were never materialized, so a single row has
- * always represented every renewal — which is why the annual tab can keep showing real,
- * editable ids with no month context.
- */
-export async function getAnnualSeries(viewer: Viewer) {
-  const rows = await db
-    .select()
-    .from(transactions)
-    .where(
-      and(
-        inArray(transactions.userId, viewer.userIds),
-        eq(transactions.repeatType, 'annual'),
-        eq(transactions.voided, false)
-      )
-    )
-    .orderBy(desc(transactions.date));
-
-  return rows.filter(isVisibleTo(viewer.userId));
-}
-
 async function loadHeads(
   userIds: string[],
   lastOccupied: Map<string, number>
@@ -155,9 +127,8 @@ async function loadHeads(
   // description and day are what carry into future months, so editing this month's rent
   // updates the forecast while past months keep the amounts actually charged.
   //
-  // Voided rows are excluded here on purpose. Delete every occurrence of a series and it
-  // has no live row left, so nothing projects — which is how deleting a recurring
-  // transaction outright, or an annual one, ends it.
+  // Voided rows are excluded on purpose. Delete every occurrence of a series and it has no
+  // live row left, so nothing projects.
   const rows = await db
     .selectDistinctOn([transactions.seriesId])
     .from(transactions)
@@ -174,26 +145,18 @@ async function loadHeads(
 }
 
 /**
- * Writes the rows a series owes for months that have already happened.
+ * Writes the rows each series owes, up to `storedThrough`.
  *
- * This replaces the monthly cron. Running it on read means a missed schedule can't leave
- * a permanent hole, and it keeps every month up to today backed by a real row — which
- * matters because already-shipped mobile builds can reach the current month and need a
- * real id to edit or delete.
- *
- * Idempotent: the partial unique index on (series_id, month_key) turns a concurrent
- * double-write into a no-op.
+ * Running this on read replaces the old monthly cron: a missed run can't leave a
+ * permanent hole. Idempotent: the partial unique index on (series_id, month_key) turns a
+ * concurrent double-write into a no-op.
  */
-export async function materializeThrough(
-  heads: SeriesHead[],
-  occupied: Set<string>,
-  through: MonthKey
-): Promise<number> {
-  const pending = heads.flatMap(head =>
-    missingMonths(head, through, occupied).map(key => ({
-      key,
-      seriesKey: occupiedKey(head.seriesId, key),
-      row: {
+async function materialize(heads: SeriesHead[], occupied: Set<string>, current: MonthKey): Promise<MonthKey[][]> {
+  const written: MonthKey[][] = [];
+  const rows = heads.flatMap(head => {
+    const months = pendingMonths(head, head.lastOccupied + 1, storedThrough(head, current), occupied);
+    written.push(months);
+    return months.map(key => ({
       id: crypto.randomUUID(),
       userId: head.userId,
       createdBy: head.createdBy,
@@ -203,32 +166,90 @@ export async function materializeThrough(
       date: occurrenceDate(key, dayOfMonth(head.date)),
       isFixed: true,
       isPrivate: head.isPrivate,
-      repeatType: head.repeatType ?? 'forever',
+      repeatType: head.repeatType,
       endDate: head.endDate,
       seriesId: head.seriesId,
       endMonth: head.endMonth,
       voided: false,
-      },
-    }))
-  );
+    }));
+  });
 
-  if (pending.length === 0) return 0;
-
-  await db.insert(transactions).values(pending.map(p => p.row)).onConflictDoNothing();
-
-  for (const item of pending) occupied.add(item.seriesKey);
-  return pending.length;
+  if (rows.length > 0) {
+    await db.insert(transactions).values(rows).onConflictDoNothing();
+  }
+  return written;
 }
 
 type EntryOptions = {
-  /** Skips the materialization write. Used by read-only tooling like the verifier. */
+  /** Skips the materialization write. Used by read-only callers like the MCP tools. */
   readOnly?: boolean;
 };
+
+/** Every series visible to the viewer's household, with its stored rows brought up to date. */
+async function loadSeries(viewer: Viewer, options: EntryOptions) {
+  // Series rows outside any requested window still matter: they tell us which months are
+  // already spoken for, so materialization and projection don't duplicate them.
+  const seriesRows = await db
+    .select({ seriesId: transactions.seriesId, monthKey: transactions.monthKey })
+    .from(transactions)
+    .where(and(inArray(transactions.userId, viewer.userIds), isNotNull(transactions.seriesId)));
+
+  const occupied = new Set<string>();
+  const lastOccupied = new Map<string, number>();
+  const occupy = (seriesId: string, key: MonthKey) => {
+    occupied.add(occupiedKey(seriesId, key));
+    lastOccupied.set(seriesId, Math.max(lastOccupied.get(seriesId) ?? key, key));
+  };
+  for (const row of seriesRows) occupy(row.seriesId as string, row.monthKey);
+
+  let heads = await loadHeads(viewer.userIds, lastOccupied);
+  if (options.readOnly) return { heads, occupied };
+
+  // The user's own current month must be backed by real rows, or it renders as planned and
+  // can't be edited. ponytail: for up to 14h before a month starts in UTC, it materializes
+  // early for everyone, so a same-day edit to the old month won't carry into it.
+  const written = await materialize(heads, occupied, newestLocalMonthKey());
+  if (written.some(months => months.length > 0)) {
+    heads.forEach((head, i) => written[i].forEach(key => occupy(head.seriesId, key)));
+    // A new row may be the new head. Reload rather than guess its id: a concurrent request
+    // can win the insert with a different one.
+    heads = await loadHeads(viewer.userIds, lastOccupied);
+  }
+  return { heads, occupied };
+}
+
+/**
+ * Annual series that are still renewing, one entry each: their next renewal. Editing it
+ * changes that renewal and the ones after, while years already paid keep their amount.
+ */
+export async function getAnnualSeries(viewer: Viewer): Promise<Entry[]> {
+  const { heads } = await loadSeries(viewer, {});
+  return heads
+    .filter(head => head.cadence === 'annual' && head.endMonth === null)
+    .map(head => ({
+      id: head.id,
+      source: 'actual' as const,
+      seriesId: head.seriesId,
+      monthKey: head.monthKey,
+      userId: head.userId,
+      createdBy: head.createdBy,
+      categoryId: head.categoryId,
+      description: head.description,
+      amount: head.amount,
+      date: head.date,
+      isFixed: true,
+      isPrivate: head.isPrivate,
+      repeatType: head.repeatType,
+      endDate: head.endDate,
+    }))
+    .filter(isVisibleTo(viewer.userId))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
 
 /**
  * Every entry visible to `viewer` between two months, stored and projected.
  *
- * Two queries regardless of how wide the range is, so a two-year trends chart costs the
+ * The query count doesn't grow with the range, so a two-year trends chart costs about the
  * same as a single month.
  */
 export async function getEntries(
@@ -237,37 +258,7 @@ export async function getEntries(
   to: MonthKey,
   options: EntryOptions = {}
 ): Promise<Entry[]> {
-  // The user's own current month must be backed by real rows, or it renders as planned and
-  // can't be edited. ponytail: for up to 14h before a month starts in UTC, it materializes
-  // early for everyone, so a same-day edit to the old month won't carry into it.
-  const current = newestLocalMonthKey();
-
-  // Series rows outside the requested window still matter: they tell us which months are
-  // already spoken for, so materialization and projection don't duplicate them.
-  const seriesRows = await db
-    .select({
-      seriesId: transactions.seriesId,
-      monthKey: transactions.monthKey,
-    })
-    .from(transactions)
-    .where(and(inArray(transactions.userId, viewer.userIds), isNotNull(transactions.seriesId)));
-
-  const occupied = new Set<string>();
-  const lastOccupied = new Map<string, number>();
-  for (const row of seriesRows) {
-    const seriesId = row.seriesId as string;
-    occupied.add(occupiedKey(seriesId, row.monthKey));
-    lastOccupied.set(seriesId, Math.max(lastOccupied.get(seriesId) ?? row.monthKey, row.monthKey));
-  }
-
-  const heads = await loadHeads(viewer.userIds, lastOccupied);
-
-  if (!options.readOnly) {
-    const catchUpTo = Math.min(to, current);
-    if (catchUpTo > from - 1) {
-      await materializeThrough(heads, occupied, catchUpTo);
-    }
-  }
+  const { heads, occupied } = await loadSeries(viewer, options);
 
   const stored = await db
     .select()
@@ -284,31 +275,27 @@ export async function getEntries(
   const visible = isVisibleTo(viewer.userId);
 
   const actual: Entry[] = stored
-    // Annual rows render in their renewal month every year, so the projector emits them
-    // instead — otherwise the origin year would get the row twice.
-    .filter(row => !(row.repeatType === 'annual' && row.seriesId))
     .filter(visible)
-    .map(row => ({
-      id: row.id,
-      source: 'actual' as const,
-      seriesId: row.seriesId,
-      monthKey: row.monthKey,
-      userId: row.userId,
-      createdBy: row.createdBy,
-      categoryId: row.categoryId,
-      description: row.description,
-      amount: Number(row.amount),
-      date: row.date,
-      isFixed: row.isFixed,
-      isPrivate: row.isPrivate ?? false,
-      repeatType: row.repeatType,
-      endDate: canonicalEndDate(
-        row.endMonth,
-        repeatTypeOf(row.repeatType),
-        row.date,
-        row.endDate
-      ),
-    }));
+    .map(row => {
+      // Only rows in a series recur, whatever a legacy repeat_type says.
+      const repeatType = row.seriesId ? repeatTypeOf(row.repeatType) : 'once';
+      return {
+        id: row.id,
+        source: 'actual' as const,
+        seriesId: row.seriesId,
+        monthKey: row.monthKey,
+        userId: row.userId,
+        createdBy: row.createdBy,
+        categoryId: row.categoryId,
+        description: row.description,
+        amount: Number(row.amount),
+        date: row.date,
+        isFixed: row.seriesId !== null,
+        isPrivate: row.isPrivate ?? false,
+        repeatType,
+        endDate: canonicalEndDate(row.endMonth, repeatType, row.date, row.endDate),
+      };
+    });
 
   const projected = projectSeries(heads, from, to, occupied).filter(visible);
 
@@ -331,7 +318,7 @@ export async function getRange(viewer: Viewer, from: MonthKey, to: MonthKey, opt
 
   for (const entry of entries) {
     const index = indexByKey.get(entry.monthKey);
-    if (index === undefined || isLegacyGenerated(entry.description)) continue;
+    if (index === undefined) continue;
     const type = lookup[entry.categoryId]?.type;
     if (type === 'income') buckets[index].income += entry.amount;
     else if (type === 'expense') buckets[index].expenses += entry.amount;
@@ -353,7 +340,6 @@ export async function getMonth(viewer: Viewer, year: number, month: number, opti
   const totals = new Map<string, CategorySummary>();
 
   for (const entry of entries) {
-    if (isLegacyGenerated(entry.description)) continue;
     const category = lookup[entry.categoryId];
     if (!category) continue;
 

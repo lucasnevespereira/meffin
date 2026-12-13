@@ -35,8 +35,6 @@ export function TransactionDeleteDialog({
 }: TransactionDeleteDialogProps) {
   const t = useI18n();
   const isRecurring = Boolean(transaction?.seriesId);
-  const canDeleteSingleOccurrence =
-    isRecurring && transaction?.repeatType !== 'annual';
 
   const deleteTransaction = (scope?: TransactionDeleteScope) => {
     if (!transaction) return;
@@ -66,7 +64,7 @@ export function TransactionDeleteDialog({
             {t('common_cancel')}
           </AlertDialogCancel>
 
-          {canDeleteSingleOccurrence && (
+          {isRecurring && (
             <Button
               type="button"
               variant="outline"
