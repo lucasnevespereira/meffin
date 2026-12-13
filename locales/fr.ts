@@ -136,6 +136,10 @@ export default {
   transactions_count_plural: "{count} transactions",
   transactions_search_placeholder: "Rechercher dans tous les mois : description ou montant",
   transactions_search_none: "Aucun résultat pour « {query} ».",
+  transactions_search_clear: "Effacer la recherche",
+  transactions_search_result: "1 résultat dans tous les mois",
+  transactions_search_results: "{count} résultats dans tous les mois",
+  transactions_search_error: "La recherche a échoué. Vérifiez votre connexion et réessayez.",
   transactions_search_truncated: "Affichage des 100 résultats les plus récents. Ajoutez des mots pour affiner.",
 
   // Common

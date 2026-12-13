@@ -1,6 +1,6 @@
 'use client';
 
-import { useQuery, useMutation, useQueryClient, UseQueryResult } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, UseQueryResult, keepPreviousData } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { TransactionWithCategory, TransactionFormData } from '@/types';
 import { useI18n } from '@/locales/client';
@@ -158,6 +158,9 @@ export function useTransactionSearch(query: string) {
     queryFn: () => searchTransactions(query),
     enabled: query.length > 0,
     staleTime: 60 * 1000,
+    // Keep the last results on screen while the next query loads, instead of a skeleton
+    // flashing every time typing pauses.
+    placeholderData: keepPreviousData,
   });
 }
 

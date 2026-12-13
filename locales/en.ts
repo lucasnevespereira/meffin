@@ -133,6 +133,10 @@ export default {
   transactions_count_plural: "{count} transactions",
   transactions_search_placeholder: "Search all months: description or amount",
   transactions_search_none: "Nothing matches “{query}”.",
+  transactions_search_clear: "Clear search",
+  transactions_search_result: "1 result in all months",
+  transactions_search_results: "{count} results in all months",
+  transactions_search_error: "Search failed. Check your connection and try again.",
   transactions_search_truncated: "Showing the 100 most recent matches. Add more words to narrow it down.",
 
   // Common

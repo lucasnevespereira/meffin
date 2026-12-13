@@ -1,7 +1,7 @@
 'use client';
 
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Add01Icon, AnalyticsUpIcon, Calendar01Icon, Download01Icon, Search01Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon, AnalyticsUpIcon, Calendar01Icon, Cancel01Icon, Download01Icon, Loading02Icon, Search01Icon } from "@hugeicons/core-free-icons";
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -41,15 +41,26 @@ export default function TransactionsPage() {
   const [activeTab, setActiveTab] = useState('monthly');
   const [isExporting, setIsExporting] = useState(false);
   const { month, year, setCursor, isPlanned } = useMonthCursor();
+  // `search` is the box, updated on every keystroke; `query` is what gets searched, once
+  // typing pauses, so "netflix" is one request rather than seven.
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
-  // One request once typing pauses, not one per keystroke.
   useEffect(() => {
-    const timer = setTimeout(() => setQuery(search.trim()), 250);
+    const next = search.trim();
+    if (!next) return;
+    const timer = setTimeout(() => setQuery(next), 250);
     return () => clearTimeout(timer);
   }, [search]);
-  const isSearching = query.length > 0;
-  const searchResults = useTransactionSearch(query);
+  const updateSearch = (value: string) => {
+    setSearch(value);
+    // Clearing shouldn't wait for the pause: the month comes back at once.
+    if (!value.trim()) setQuery('');
+  };
+  // Search belongs to the monthly view; the annual tab ignores it.
+  const isSearching = activeTab === 'monthly' && query.length > 0;
+  const searchResults = useTransactionSearch(isSearching ? query : '');
+  const isSearchPending = isSearching && (search.trim() !== query || searchResults.isFetching);
+  const searchCount = searchResults.data?.transactions.length ?? 0;
 
   const { data: session } = useSession();
   const { data: transactionsData, isLoading: isLoadingTransactions, error } = useTransactions(month, year);
@@ -182,16 +193,19 @@ export default function TransactionsPage() {
         description={t('transactions_subtitle')}
         actions={
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-            <Button
-              variant="outline"
-              onClick={handleExport}
-              disabled={isExporting || isLoadingTransactions || exportableCount === 0}
-              title={exportableCount === 0 && isPlanned ? t('month_export_planned') : undefined}
-              className="w-full cursor-pointer sm:w-auto"
-            >
-              <HugeiconsIcon icon={Download01Icon} className="mr-2 size-4" />
-              {t('export_button')}
-            </Button>
+            {/* Export saves the month, which isn't what's on screen during a search. */}
+            {!isSearching && (
+              <Button
+                variant="outline"
+                onClick={handleExport}
+                disabled={isExporting || isLoadingTransactions || exportableCount === 0}
+                title={exportableCount === 0 && isPlanned ? t('month_export_planned') : undefined}
+                className="w-full cursor-pointer sm:w-auto"
+              >
+                <HugeiconsIcon icon={Download01Icon} className="mr-2 size-4" />
+                {t('export_button')}
+              </Button>
+            )}
             <Button
               onClick={() => setIsFormOpen(true)}
               className="w-full cursor-pointer shadow-card hover:shadow-lg sm:w-auto"
@@ -243,15 +257,31 @@ export default function TransactionsPage() {
         {/* Monthly Transactions Tab */}
         <TabsContent value="monthly" className="mt-0 space-y-6 md:space-y-8">
           <div className="relative">
-            <HugeiconsIcon icon={Search01Icon} className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <HugeiconsIcon
+              icon={isSearchPending ? Loading02Icon : Search01Icon}
+              className={`pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground ${isSearchPending ? 'animate-spin' : ''}`}
+            />
             <Input
               type="search"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => updateSearch(event.target.value)}
+              onKeyDown={(event) => event.key === 'Escape' && updateSearch('')}
               placeholder={t('transactions_search_placeholder')}
               aria-label={t('transactions_search_placeholder')}
-              className="h-10 pl-9"
+              autoComplete="off"
+              // The browser's own clear button only exists in some browsers; ours is below.
+              className="h-10 px-9 [&::-webkit-search-cancel-button]:appearance-none"
             />
+            {search && (
+              <button
+                type="button"
+                onClick={() => updateSearch('')}
+                aria-label={t('transactions_search_clear')}
+                className="absolute right-2 top-1/2 flex size-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <HugeiconsIcon icon={Cancel01Icon} className="size-4" />
+              </button>
+            )}
           </div>
 
           {isPlanned && !isSearching && !isLoadingTransactions && allTransactions.length > 0 && (
@@ -290,12 +320,21 @@ export default function TransactionsPage() {
                 </div>
               ))}
             </div>
-          ) : isSearching && shownTransactions.length === 0 ? (
-            <p className="rounded-xl border border-border bg-card p-6 text-center text-sm text-muted-foreground shadow-card">
-              {t('transactions_search_none', { query })}
+          ) : isSearching && (searchResults.isError || searchCount === 0) ? (
+            <p role="status" className="rounded-xl border border-border bg-card p-6 text-center text-sm text-muted-foreground shadow-card">
+              {searchResults.isError ? t('transactions_search_error') : t('transactions_search_none', { query })}
             </p>
           ) : (
-            <div className="space-y-6 md:space-y-8">
+            <div className={`space-y-6 transition-opacity md:space-y-8 ${searchResults.isPlaceholderData && isSearching ? 'opacity-60' : ''}`}>
+              {isSearching && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {searchResults.data?.truncated
+                    ? t('transactions_search_truncated')
+                    : searchCount === 1
+                      ? t('transactions_search_result')
+                      : t('transactions_search_results', { count: searchCount })}
+                </p>
+              )}
               {/* While searching, an empty section would say "nothing this month", which
                   isn't what was asked, so only sections with matches show. */}
               {(['income', 'expense'] as const)
@@ -314,9 +353,6 @@ export default function TransactionsPage() {
                     monthLabel={monthLabel}
                   />
                 ))}
-              {isSearching && searchResults.data?.truncated && (
-                <p className="text-center text-xs text-muted-foreground">{t('transactions_search_truncated')}</p>
-              )}
             </div>
           )}
         </TabsContent>
