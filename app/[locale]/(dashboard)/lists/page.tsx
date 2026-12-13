@@ -19,7 +19,7 @@ export default function ListsPage() {
   const t = useI18n();
   const currentLocale = useCurrentLocale();
   const locale = currentLocale === 'fr' ? 'fr' : 'en';
-  const { data: session } = useSession();
+  const { data: session, isPending: isSessionPending } = useSession();
   const formatCurrency = useFormatCurrency();
   const { data: listsData, isLoading, error } = useLists();
   const { data: categoriesData } = useCategories();
@@ -62,7 +62,9 @@ export default function ListsPage() {
 
   const lists = listsData?.lists || [];
 
-  if (!session) {
+  // Signed-out visitors never get here (middleware redirects), so this only covers an
+  // expired session. Without the pending check it flashed on every load.
+  if (!session && !isSessionPending) {
     return (
       <div className="text-center py-12 md:py-16">
         <p className="text-muted-foreground">{t('lists_login_required')}</p>

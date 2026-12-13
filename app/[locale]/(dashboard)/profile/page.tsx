@@ -115,7 +115,7 @@ function SettingsRow({
 
 export default function ProfilePage() {
   const router = useRouter();
-  const { data: session } = useSession();
+  const { data: session, isPending: isSessionPending } = useSession();
   const { data: profileData, isLoading: profileLoading } = useProfile();
   const { data: partnerInfo } = usePartnerInfo();
   const { data: invitations } = usePartnerInvitations();
@@ -217,6 +217,8 @@ export default function ProfilePage() {
     }
   };
 
+
+  if (isSessionPending) return null;
 
   if (!session) {
     return (
