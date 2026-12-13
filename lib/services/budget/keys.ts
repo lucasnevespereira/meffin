@@ -35,6 +35,21 @@ export function currentMonthKey(now: Date = new Date()): MonthKey {
   return monthKey(now.getUTCFullYear(), now.getUTCMonth());
 }
 
+const HOUR = 3_600_000;
+
+/**
+ * Month boundaries differ by timezone, and the server doesn't know the user's. These give
+ * the newest month that has started somewhere (UTC+14) and the oldest that hasn't ended
+ * everywhere (UTC-12), so whatever "this month" means to the user is covered.
+ */
+export function newestLocalMonthKey(now: Date = new Date()): MonthKey {
+  return currentMonthKey(new Date(now.getTime() + 14 * HOUR));
+}
+
+export function oldestLocalMonthKey(now: Date = new Date()): MonthKey {
+  return currentMonthKey(new Date(now.getTime() - 12 * HOUR));
+}
+
 export function daysInMonth(year: number, month: number): number {
   return new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
 }
