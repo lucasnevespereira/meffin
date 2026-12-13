@@ -51,6 +51,20 @@ export async function PUT(
       return NextResponse.json({ error: 'Category not found' }, { status: 404 });
     }
 
+    // Flipping expense to income would rewrite the balance of every month it was used in.
+    if (validatedData.type !== existingCategory[0].type) {
+      const [used] = await db.select({ id: transactions.id })
+        .from(transactions)
+        .where(eq(transactions.categoryId, id))
+        .limit(1);
+      if (used) {
+        return NextResponse.json({
+          error: 'This category already has transactions, so its type can\'t change. Create a new category instead.',
+          code: 'CATEGORY_TYPE_LOCKED',
+        }, { status: 409 });
+      }
+    }
+
     const conflict = await findCategoryNameConflict({
       userId: session.user.id,
       name: validatedData.name,

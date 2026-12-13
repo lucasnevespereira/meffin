@@ -279,6 +279,8 @@ export default {
     "This name belongs to a built-in category. Use the existing category instead.",
   categories_custom_name_conflict:
     "A category with this name already exists.",
+  categories_type_locked:
+    "This category already has transactions, so it can't switch between income and expense. Create a new category instead.",
   categories_save_error: "Unable to save this category.",
 
   // Category form
