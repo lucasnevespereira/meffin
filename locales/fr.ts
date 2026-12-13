@@ -137,10 +137,17 @@ export default {
   transactions_search_placeholder: "Rechercher dans tous les mois : description ou montant",
   transactions_search_none: "Aucun résultat pour « {query} ».",
   transactions_search_clear: "Effacer la recherche",
+  transactions_search_placeholder_in_category: "Rechercher dans cette catégorie",
+  transactions_search_none_in_category: "Aucune transaction dans cette catégorie pour l'instant.",
+  transactions_search_category: "Voir toutes les transactions {category}",
+  transactions_search_remove_category: "Retirer {category}",
+  transactions_search_spent: "{amount} dépensés",
+  transactions_search_received: "{amount} reçus",
+  search_transactions: "Rechercher des transactions",
   transactions_search_result: "1 résultat dans tous les mois",
   transactions_search_results: "{count} résultats dans tous les mois",
   transactions_search_error: "La recherche a échoué. Vérifiez votre connexion et réessayez.",
-  transactions_search_truncated: "Affichage des 100 résultats les plus récents. Ajoutez des mots pour affiner.",
+  transactions_search_truncated: "les {shown} plus récents affichés",
 
   // Common
   loading: "Chargement...",

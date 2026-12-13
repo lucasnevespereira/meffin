@@ -1,10 +1,9 @@
 'use client';
 
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Add01Icon, AnalyticsUpIcon, Calendar01Icon, Cancel01Icon, Download01Icon, Loading02Icon, Search01Icon } from "@hugeicons/core-free-icons";
-import { useEffect, useState } from 'react';
+import { Add01Icon, AnalyticsUpIcon, Calendar01Icon, Download01Icon } from "@hugeicons/core-free-icons";
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { TransactionForm } from '@/components/forms/TransactionForm';
@@ -20,6 +19,9 @@ import {
   type TransactionDeleteRequest,
 } from '@/hooks/useTransactions';
 import { useCategories } from '@/hooks/useCategories';
+import { useSearchQuery } from '@/hooks/useSearchQuery';
+import { useFormatCurrency } from '@/lib/currency-utils';
+import { TransactionSearchBox } from '@/components/transactions/TransactionSearchBox';
 import { usePartnerInfo } from '@/hooks/usePartner';
 import { TransactionFormData, TransactionWithCategory } from '@/types';
 import { useCurrentLocale, useI18n } from '@/locales/client';
@@ -41,26 +43,15 @@ export default function TransactionsPage() {
   const [activeTab, setActiveTab] = useState('monthly');
   const [isExporting, setIsExporting] = useState(false);
   const { month, year, setCursor, isPlanned } = useMonthCursor();
-  // `search` is the box, updated on every keystroke; `query` is what gets searched, once
-  // typing pauses, so "netflix" is one request rather than seven.
-  const [search, setSearch] = useState('');
-  const [query, setQuery] = useState('');
-  useEffect(() => {
-    const next = search.trim();
-    if (!next) return;
-    const timer = setTimeout(() => setQuery(next), 250);
-    return () => clearTimeout(timer);
-  }, [search]);
-  const updateSearch = (value: string) => {
-    setSearch(value);
-    // Clearing shouldn't wait for the pause: the month comes back at once.
-    if (!value.trim()) setQuery('');
-  };
+  const search = useSearchQuery();
+  const formatCurrency = useFormatCurrency();
   // Search belongs to the monthly view; the annual tab ignores it.
-  const isSearching = activeTab === 'monthly' && query.length > 0;
-  const searchResults = useTransactionSearch(isSearching ? query : '');
-  const isSearchPending = isSearching && (search.trim() !== query || searchResults.isFetching);
-  const searchCount = searchResults.data?.transactions.length ?? 0;
+  const isSearching = activeTab === 'monthly' && (search.query !== '' || search.categoryId !== null);
+  const searchResults = useTransactionSearch(
+    isSearching ? { query: search.query, categoryId: search.categoryId } : { query: '', categoryId: null }
+  );
+  const searchData = isSearching ? searchResults.data : undefined;
+  const isSearchPending = activeTab === 'monthly' && (search.isPending || (isSearching && searchResults.isFetching));
 
   const { data: session } = useSession();
   const { data: transactionsData, isLoading: isLoadingTransactions, error } = useTransactions(month, year);
@@ -174,7 +165,15 @@ export default function TransactionsPage() {
       ? [...categories, editingTransaction.category]
       : categories;
   const exportableCount = allTransactions.filter((tx) => tx.source !== 'projected').length;
-  const shownTransactions = isSearching ? searchResults.data?.transactions ?? [] : allTransactions;
+  const shownTransactions = isSearching ? searchData?.transactions ?? [] : allTransactions;
+  const searchCategory = search.categoryId
+    ? categories.find(category => category.id === search.categoryId)
+      ?? searchData?.transactions.find(tx => tx.categoryId === search.categoryId)?.category
+    : undefined;
+  const showCategory = (categoryId: string) => {
+    search.setCategory(categoryId);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
 
   const monthName = (target: Date) =>
@@ -256,33 +255,17 @@ export default function TransactionsPage() {
 
         {/* Monthly Transactions Tab */}
         <TabsContent value="monthly" className="mt-0 space-y-6 md:space-y-8">
-          <div className="relative">
-            <HugeiconsIcon
-              icon={isSearchPending ? Loading02Icon : Search01Icon}
-              className={`pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground ${isSearchPending ? 'animate-spin' : ''}`}
-            />
-            <Input
-              type="search"
-              value={search}
-              onChange={(event) => updateSearch(event.target.value)}
-              onKeyDown={(event) => event.key === 'Escape' && updateSearch('')}
-              placeholder={t('transactions_search_placeholder')}
-              aria-label={t('transactions_search_placeholder')}
-              autoComplete="off"
-              // The browser's own clear button only exists in some browsers; ours is below.
-              className="h-10 px-9 [&::-webkit-search-cancel-button]:appearance-none"
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => updateSearch('')}
-                aria-label={t('transactions_search_clear')}
-                className="absolute right-2 top-1/2 flex size-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-              >
-                <HugeiconsIcon icon={Cancel01Icon} className="size-4" />
-              </button>
-            )}
-          </div>
+          <TransactionSearchBox
+            text={search.text}
+            onTextChange={search.setText}
+            onClear={search.clear}
+            category={search.categoryId ? {
+              name: searchCategory ? getCategoryDisplayName(searchCategory, t) : '…',
+              color: searchCategory?.color ?? 'var(--muted-foreground)',
+            } : null}
+            onRemoveCategory={() => search.setCategory(null)}
+            isPending={isSearchPending}
+          />
 
           {isPlanned && !isSearching && !isLoadingTransactions && allTransactions.length > 0 && (
             <button
@@ -320,19 +303,26 @@ export default function TransactionsPage() {
                 </div>
               ))}
             </div>
-          ) : isSearching && (searchResults.isError || searchCount === 0) ? (
+          ) : isSearching && (searchResults.isError || shownTransactions.length === 0) ? (
             <p role="status" className="rounded-xl border border-border bg-card p-6 text-center text-sm text-muted-foreground shadow-card">
-              {searchResults.isError ? t('transactions_search_error') : t('transactions_search_none', { query })}
+              {searchResults.isError
+                ? t('transactions_search_error')
+                : search.query
+                  ? t('transactions_search_none', { query: search.query })
+                  : t('transactions_search_none_in_category')}
             </p>
           ) : (
             <div className={`space-y-6 transition-opacity md:space-y-8 ${searchResults.isPlaceholderData && isSearching ? 'opacity-60' : ''}`}>
-              {isSearching && (
+              {searchData && (
                 <p role="status" className="text-sm text-muted-foreground">
-                  {searchResults.data?.truncated
-                    ? t('transactions_search_truncated')
-                    : searchCount === 1
+                  {[
+                    searchData.count === 1
                       ? t('transactions_search_result')
-                      : t('transactions_search_results', { count: searchCount })}
+                      : t('transactions_search_results', { count: searchData.count }),
+                    searchData.totals.expense > 0 && t('transactions_search_spent', { amount: formatCurrency(searchData.totals.expense) }),
+                    searchData.totals.income > 0 && t('transactions_search_received', { amount: formatCurrency(searchData.totals.income) }),
+                    searchData.truncated && t('transactions_search_truncated', { shown: searchData.transactions.length }),
+                  ].filter(Boolean).join(' · ')}
                 </p>
               )}
               {/* While searching, an empty section would say "nothing this month", which
@@ -351,6 +341,7 @@ export default function TransactionsPage() {
                     currentUserId={session?.user?.id}
                     isPlanned={isPlanned && !isSearching}
                     monthLabel={monthLabel}
+                    onCategoryClick={showCategory}
                   />
                 ))}
             </div>

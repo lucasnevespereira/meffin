@@ -12,6 +12,7 @@ import {
   getCreators,
   getAnnualSeries,
   searchEntries,
+  type SearchResult,
 } from '@/lib/services/budget/budget';
 import { monthKey, monthKeyFromDateString, occurrenceDate, dayOfMonth } from '@/lib/services/budget/keys';
 import {
@@ -63,16 +64,17 @@ export async function GET(request: NextRequest) {
     const year = Number.isInteger(yearParam) && yearParam >= 1970 && yearParam <= 9999 ? yearParam : now.getFullYear();
     const isAnnualQuery = url.searchParams.get('annual') === 'true';
     const query = url.searchParams.get('q')?.trim().slice(0, 100);
+    const categoryId = url.searchParams.get('category')?.slice(0, 100) || undefined;
 
     const [lookup, creators] = await Promise.all([
       getCategoryLookup(viewer.userIds),
       getCreators(viewer.userIds),
     ]);
 
-    let truncated = false;
+    let search: Omit<SearchResult, 'entries'> | undefined;
     let entries;
-    if (query) {
-      ({ entries, truncated } = await searchEntries(viewer, { query }));
+    if (query || categoryId) {
+      ({ entries, ...search } = await searchEntries(viewer, { query, categoryId }));
     } else if (isAnnualQuery) {
       entries = await getAnnualSeries(viewer);
     } else {
@@ -86,7 +88,7 @@ export async function GET(request: NextRequest) {
       category: lookup[row.categoryId] ?? { ...UNKNOWN_CATEGORY, id: row.categoryId },
     }));
 
-    return NextResponse.json({ transactions: transactionsWithCategories, truncated });
+    return NextResponse.json({ transactions: transactionsWithCategories, ...search });
   } catch (error) {
     console.error('Error fetching transactions:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

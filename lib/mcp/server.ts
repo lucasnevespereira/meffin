@@ -109,13 +109,15 @@ export function createMeffinMcpServer(userId: string, clientId: string, scopes: 
   }, async (filters) => {
     const viewer = await resolveViewer(userId);
     if (!viewer) return result({ error: 'Account no longer exists' });
-    const [{ entries, truncated }, lookup] = await Promise.all([
+    const [{ entries, count, truncated, totals }, lookup] = await Promise.all([
       searchEntries(viewer, filters, { readOnly: true }),
       getCategoryLookup(viewer.userIds),
     ]);
     return result({
+      matches: count,
+      totals,
       truncated,
-      note: truncated ? 'More matches exist. Narrow the dates or filters to see the rest.' : undefined,
+      note: truncated ? `Showing the newest ${entries.length} of ${count}. Totals cover all ${count}. Narrow the dates or filters to see the rest.` : undefined,
       transactions: entries.map(({ id, description, amount, date, categoryId, repeatType }) => ({
         id, date: date.slice(0, 10), description, amount, categoryId,
         categoryName: categoryName(categoryId, lookup[categoryId]?.name),

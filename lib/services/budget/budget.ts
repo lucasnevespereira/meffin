@@ -1,6 +1,6 @@
 import { db } from '@/lib/db';
 import { transactions, categories, users } from '@/lib/db/schema';
-import { eq, and, or, gte, lte, desc, ilike, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { eq, and, or, gte, lte, desc, ilike, inArray, isNotNull, isNull, count, sum } from 'drizzle-orm';
 import { DEFAULT_CATEGORIES } from '@/lib/default-categories';
 import { Category } from '@/types';
 import { MonthKey, monthKey, newestLocalMonthKey, occurrenceDate, dayOfMonth } from './keys';
@@ -297,11 +297,21 @@ const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
  * Stored transactions matching the filters, newest first. Forecast months are not
  * searched: a search answers "what did I record", and forecasts aren't records.
  */
+export type SearchResult = {
+  /** The newest matches, at most `limit`. */
+  entries: Entry[];
+  /** Every match, not just the ones returned. */
+  count: number;
+  truncated: boolean;
+  /** Sums over every match, so "how much on Netflix, ever" is exact past the limit. */
+  totals: { income: number; expense: number };
+};
+
 export async function searchEntries(
   viewer: Viewer,
   filters: SearchFilters,
   options: EntryOptions = {}
-): Promise<{ entries: Entry[]; truncated: boolean }> {
+): Promise<SearchResult> {
   // Brings recurring rows up to date first, so this month's rent is findable.
   await loadSeries(viewer, options);
 
@@ -309,31 +319,41 @@ export async function searchEntries(
   const query = filters.query?.trim();
   const amount = query && AMOUNT.test(query) ? Number(query.replace(',', '.')).toFixed(2) : null;
 
-  const rows = await db
-    .select()
-    .from(transactions)
-    .where(and(
-      inArray(transactions.userId, viewer.userIds),
-      eq(transactions.voided, false),
-      // isVisibleTo, in SQL, so the limit counts only rows the viewer may see.
-      or(isNull(transactions.isPrivate), eq(transactions.isPrivate, false), eq(transactions.createdBy, viewer.userId)),
-      query
-        ? or(
-            ilike(transactions.description, `%${escapeLike(query)}%`),
-            amount ? eq(transactions.amount, amount) : undefined
-          )
-        : undefined,
-      filters.from ? gte(transactions.date, `${filters.from} 00:00:00`) : undefined,
-      filters.to ? lte(transactions.date, `${filters.to} 23:59:59`) : undefined,
-      filters.minAmount !== undefined ? gte(transactions.amount, filters.minAmount.toFixed(2)) : undefined,
-      filters.maxAmount !== undefined ? lte(transactions.amount, filters.maxAmount.toFixed(2)) : undefined,
-      filters.categoryId ? eq(transactions.categoryId, filters.categoryId) : undefined
-    ))
-    .orderBy(desc(transactions.date), desc(transactions.createdAt))
-    // One spare row says whether more exist.
-    .limit(limit + 1);
+  const where = and(
+    inArray(transactions.userId, viewer.userIds),
+    eq(transactions.voided, false),
+    // isVisibleTo, in SQL, so the limit and totals count only rows the viewer may see.
+    or(isNull(transactions.isPrivate), eq(transactions.isPrivate, false), eq(transactions.createdBy, viewer.userId)),
+    query
+      ? or(
+          ilike(transactions.description, `%${escapeLike(query)}%`),
+          amount ? eq(transactions.amount, amount) : undefined
+        )
+      : undefined,
+    filters.from ? gte(transactions.date, `${filters.from} 00:00:00`) : undefined,
+    filters.to ? lte(transactions.date, `${filters.to} 23:59:59`) : undefined,
+    filters.minAmount !== undefined ? gte(transactions.amount, filters.minAmount.toFixed(2)) : undefined,
+    filters.maxAmount !== undefined ? lte(transactions.amount, filters.maxAmount.toFixed(2)) : undefined,
+    filters.categoryId ? eq(transactions.categoryId, filters.categoryId) : undefined
+  );
 
-  return { entries: rows.slice(0, limit).map(storedEntry), truncated: rows.length > limit };
+  const [rows, byCategory, lookup] = await Promise.all([
+    db.select().from(transactions).where(where)
+      .orderBy(desc(transactions.date), desc(transactions.createdAt))
+      .limit(limit),
+    // Grouped by category, not type: default categories live in code, not in the table.
+    db.select({ categoryId: transactions.categoryId, count: count(), sum: sum(transactions.amount) })
+      .from(transactions).where(where).groupBy(transactions.categoryId),
+    getCategoryLookup(viewer.userIds),
+  ]);
+
+  const totals = { income: 0, expense: 0 };
+  let matches = 0;
+  for (const group of byCategory) {
+    matches += group.count;
+    totals[lookup[group.categoryId]?.type === 'income' ? 'income' : 'expense'] += Number(group.sum ?? 0);
+  }
+  return { entries: rows.map(storedEntry), count: matches, truncated: matches > rows.length, totals };
 }
 
 /**

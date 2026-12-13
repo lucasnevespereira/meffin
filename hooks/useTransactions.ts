@@ -1,6 +1,6 @@
 'use client';
 
-import { useQuery, useMutation, useQueryClient, UseQueryResult, keepPreviousData } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, UseQueryResult } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { TransactionWithCategory, TransactionFormData } from '@/types';
 import { useI18n } from '@/locales/client';
@@ -138,10 +138,20 @@ export function useTransactions(month?: number, year?: number) {
   }) as UseQueryResult<{ transactions: TransactionWithCategory[] }>;
 }
 
-async function searchTransactions(query: string): Promise<{ transactions: TransactionWithCategory[]; truncated: boolean }> {
-  const response = await fetch(`/api/transactions?${new URLSearchParams({ q: query })}`, {
-    credentials: 'include',
-  });
+export type TransactionSearch = { query: string; categoryId: string | null };
+
+type SearchResponse = {
+  transactions: TransactionWithCategory[];
+  count: number;
+  truncated: boolean;
+  totals: { income: number; expense: number };
+};
+
+async function searchTransactions({ query, categoryId }: TransactionSearch): Promise<SearchResponse> {
+  const params = new URLSearchParams();
+  if (query) params.set('q', query);
+  if (categoryId) params.set('category', categoryId);
+  const response = await fetch(`/api/transactions?${params}`, { credentials: 'include' });
 
   if (!response.ok) {
     throw new Error('Failed to search transactions');
@@ -150,17 +160,21 @@ async function searchTransactions(query: string): Promise<{ transactions: Transa
   return response.json();
 }
 
-/** Searches every month. Idle while `query` is empty. */
-export function useTransactionSearch(query: string) {
+/** Searches every month. Idle while there's neither text nor a category. */
+export function useTransactionSearch(search: TransactionSearch) {
   return useQuery({
     // Under 'transactions', so creating, editing or deleting refreshes results too.
-    queryKey: ['transactions', 'search', query],
-    queryFn: () => searchTransactions(query),
-    enabled: query.length > 0,
+    queryKey: ['transactions', 'search', search.query, search.categoryId],
+    queryFn: () => searchTransactions(search),
+    enabled: search.query.length > 0 || search.categoryId !== null,
     staleTime: 60 * 1000,
     // Keep the last results on screen while the next query loads, instead of a skeleton
-    // flashing every time typing pauses.
-    placeholderData: keepPreviousData,
+    // flashing every time typing pauses. Not across a cleared search, though: a new search
+    // shouldn't open on the old one's results.
+    placeholderData: (previous, previousQuery) => {
+      const [, , previousText, previousCategory] = previousQuery?.queryKey ?? [];
+      return previousText || previousCategory ? previous : undefined;
+    },
   });
 }
 
