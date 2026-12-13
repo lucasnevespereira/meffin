@@ -1,5 +1,9 @@
 import type { InferSelectModel, InferInsertModel } from 'drizzle-orm';
-import type { users, categories, transactions, lists, listItems } from '@/lib/db/schema';
+import type { users, categories, lists, listItems } from '@/lib/db/schema';
+import type { Entry } from '@/lib/services/budget/project';
+import type { RepeatType } from '@/lib/services/budget/schedule';
+
+export type { RepeatType };
 
 // Database model types
 export type User = InferSelectModel<typeof users>;
@@ -20,30 +24,18 @@ export type Category = {
 export type DatabaseCategory = InferSelectModel<typeof categories>;
 export type NewCategory = InferInsertModel<typeof categories>;
 
-export type Transaction = InferSelectModel<typeof transactions>;
-export type NewTransaction = InferInsertModel<typeof transactions>;
-
 export type List = InferSelectModel<typeof lists>;
 export type NewList = InferInsertModel<typeof lists>;
 
 export type ListItem = InferSelectModel<typeof listItems>;
 export type NewListItem = InferInsertModel<typeof listItems>;
 
-// Extended types with relations
-export type TransactionWithCategory = Transaction & {
+/** What `/api/transactions` returns. `projected` entries are forecast occurrences in a
+ *  month that hasn't happened yet: no stored row, so they can't be edited or deleted. */
+export type TransactionWithCategory = Omit<Entry, 'amount' | 'createdBy'> & {
+  amount: string;
   category: Category;
-  createdBy?: {
-    id: string;
-    name: string;
-  };
-  /** `projected` rows are forecast occurrences of a recurring series in a month that
-   *  hasn't happened yet. They have no stored row, so they can't be edited or deleted. */
-  source?: 'actual' | 'projected';
-};
-
-
-export type CategoryWithTransactions = Category & {
-  transactions: Transaction[];
+  createdBy: { id: string; name: string } | null;
 };
 
 // Extended types for lists
@@ -66,28 +58,17 @@ export type ListItemWithCategory = ListItem & {
   };
 };
 
-// Repeat type definitions
-export type RepeatType = 'forever' | '3months' | '4months' | '6months' | '12months' | 'annual' | 'until' | 'once';
-export type TimeLimitedRepeatType = '3months' | '4months' | '6months' | '12months' | 'annual';
-
-// Type guards
-export const isTimeLimitedRepeat = (repeatType: RepeatType): repeatType is TimeLimitedRepeatType => {
-  return ['3months', '4months', '6months', '12months', 'annual'].includes(repeatType);
-};
-
 // Form types
+/** The body of a create or update. For a recurring transaction `date` is the first
+ *  occurrence; `endDate` bounds `until` and fixed-duration schedules. */
 export type TransactionFormData = {
   description: string;
   amount: number;
   categoryId: string;
-  dayOfMonth: number;
+  date: Date;
   repeatType: RepeatType;
-  customEndDate?: Date;
-  isPrivate?: boolean;
-  // Legacy fields for submission compatibility
-  date?: Date;
-  endDate?: Date | null;
-  isFixed?: boolean;
+  endDate: Date | null;
+  isPrivate: boolean;
 };
 
 export type CategoryType = 'income' | 'expense';
@@ -113,18 +94,3 @@ export type ListItemFormData = {
   categoryId: string;
 };
 
-
-// Dashboard types
-export type MonthlyBalance = {
-  balance: number;
-  income: number;
-  expenses: number;
-};
-
-export type CategorySummary = {
-  categoryId: string;
-  categoryName: string;
-  color: string;
-  total: number;
-  transactionCount: number;
-};

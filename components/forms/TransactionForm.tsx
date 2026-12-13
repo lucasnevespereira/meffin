@@ -3,7 +3,6 @@
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useEffect } from 'react';
 import { useI18n } from '@/locales/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -107,14 +106,15 @@ export function TransactionForm({
     formState: { errors },
   } = useForm<TransactionFormInput>({
     resolver: zodResolver(transactionSchema),
+    // The edit form mounts fresh for each transaction, so defaults are all it needs.
     defaultValues: initialData ? {
-      description: initialData.description || '',
-      amount: initialData.amount || 0,
-      categoryId: initialData.categoryId || '',
-      startDate: toDateInput(initialData.date ? new Date(initialData.date) : new Date()),
-      repeatType: initialData.repeatType || 'forever',
-      customEndDate: initialData.customEndDate ? toDateInput(initialData.customEndDate) : '',
-      isPrivate: initialData.isPrivate || false,
+      description: initialData.description,
+      amount: initialData.amount,
+      categoryId: initialData.categoryId,
+      startDate: toDateInput(initialData.date),
+      repeatType: initialData.repeatType,
+      customEndDate: initialData.endDate ? toDateInput(initialData.endDate) : '',
+      isPrivate: initialData.isPrivate,
     } : {
       description: '',
       amount: 0,
@@ -131,21 +131,6 @@ export function TransactionForm({
   const repeatType = watch('repeatType');
   const customEndDate = watch('customEndDate');
   const isPrivate = watch('isPrivate');
-
-  // Reset form when initialData changes (switching between create/edit)
-  useEffect(() => {
-    if (initialData && mode === 'edit') {
-      reset({
-        description: initialData.description || '',
-        amount: initialData.amount || 0,
-        categoryId: initialData.categoryId || '',
-        startDate: toDateInput(initialData.date ? new Date(initialData.date) : new Date()),
-        repeatType: initialData.repeatType || 'forever',
-        customEndDate: initialData.customEndDate ? toDateInput(initialData.customEndDate) : '',
-        isPrivate: initialData.isPrivate || false,
-      });
-    }
-  }, [initialData, mode, reset]);
 
   // Says back, in a sentence, exactly what will be created.
   const getRecurringText = () => {
@@ -200,14 +185,13 @@ export function TransactionForm({
     }
 
     const formattedData: TransactionFormData = {
-      ...data,
-      dayOfMonth: targetDate.getDate(),
-      customEndDate: endDate ?? undefined,
+      description: data.description,
+      amount: data.amount,
+      categoryId: data.categoryId,
       date: toUtcNoon(targetDate),
-      isFixed: data.repeatType !== 'once',
       repeatType: data.repeatType,
       endDate: endDate && toUtcNoon(endDate),
-      isPrivate: data.isPrivate || false
+      isPrivate: data.isPrivate || false,
     };
 
     onSubmit(formattedData);

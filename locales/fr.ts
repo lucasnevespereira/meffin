@@ -478,8 +478,6 @@ export default {
   transaction_private: "Transaction privée",
   transaction_private_description:
     'Masquée pour votre partenaire et exclue de ses totaux.',
-  transaction_private_placeholder: "Transaction privée",
-  transaction_private_category: "Catégorie privée",
 
   // Transaction Permissions
   transaction_edit_permission_denied:

@@ -76,11 +76,7 @@ async function createTransaction(data: TransactionFormData): Promise<{transactio
       'Content-Type': 'application/json',
     },
     credentials: 'include',
-    body: JSON.stringify({
-      ...data,
-      date: data.date instanceof Date ? data.date.toISOString() : data.date,
-      endDate: data.endDate instanceof Date ? data.endDate.toISOString() : data.endDate,
-    }),
+    body: JSON.stringify(data),
   });
 
   if (!response.ok) {
@@ -98,11 +94,7 @@ async function updateTransaction(id: string, data: TransactionFormData): Promise
       'Content-Type': 'application/json',
     },
     credentials: 'include',
-    body: JSON.stringify({
-      ...data,
-      date: data.date instanceof Date ? data.date.toISOString() : data.date,
-      endDate: data.endDate instanceof Date ? data.endDate.toISOString() : data.endDate,
-    }),
+    body: JSON.stringify(data),
   });
 
   if (!response.ok) {

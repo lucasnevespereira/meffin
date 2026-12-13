@@ -334,8 +334,6 @@ export default {
   transaction_private: "Private transaction",
   transaction_private_description:
     'Hidden from your partner, and left out of their totals.',
-  transaction_private_placeholder: "Private transaction",
-  transaction_private_category: "Private category",
   transaction_month_of_year: "Month of Year",
   transaction_select_month: "Select month",
   transaction_date_hint: "Any date, including a future month",

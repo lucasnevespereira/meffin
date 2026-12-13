@@ -8,20 +8,12 @@ import { useTransactions } from '@/hooks/useTransactions';
 import { useI18n } from '@/locales/client';
 import { getCategoryDisplayName } from '@/lib/category-utils';
 import { useFormatCurrency } from '@/lib/currency-utils';
-import { Category } from '@/types';
-
-interface CategorySummary {
-  categoryId: string;
-  category: Category;
-  total: number;
-  transactionCount: number;
-}
+import type { CategorySummary } from '@/lib/services/budget/budget';
 
 interface CategoryBreakdownProps {
   categories: CategorySummary[];
   month: number;
   year: number;
-  currentUserId?: string;
   transactionsHref: string;
 }
 
@@ -29,7 +21,6 @@ export function CategoryBreakdown({
   categories,
   month,
   year,
-  currentUserId,
   transactionsHref,
 }: CategoryBreakdownProps) {
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
@@ -123,13 +114,7 @@ export function CategoryBreakdown({
                               className="flex touch-manipulation items-center justify-between rounded-lg border border-border/50 bg-card px-3 py-2 transition-shadow hover:shadow-subtle md:px-4 md:py-3"
                             >
                               <div className="flex min-w-0 flex-1 flex-col gap-0.5 md:gap-1">
-                                {transaction.isPrivate && transaction.createdBy && transaction.createdBy.id !== currentUserId ? (
-                                  <span className="truncate text-sm font-medium italic text-muted-foreground">
-                                    🔒 {t('transaction_private_placeholder')}
-                                  </span>
-                                ) : (
-                                  <span className="truncate text-sm font-medium">{transaction.description}</span>
-                                )}
+                                <span className="truncate text-sm font-medium">{transaction.description}</span>
                                 <span className="text-xs text-muted-foreground">{formatDate(transaction.date)}</span>
                               </div>
                               <span className="ml-2 shrink-0 text-sm font-semibold text-destructive">

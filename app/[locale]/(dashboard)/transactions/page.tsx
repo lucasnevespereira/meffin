@@ -19,7 +19,7 @@ import {
 } from '@/hooks/useTransactions';
 import { useCategories } from '@/hooks/useCategories';
 import { usePartnerInfo } from '@/hooks/usePartner';
-import { TransactionFormData, TransactionWithCategory, RepeatType } from '@/types';
+import { TransactionFormData, TransactionWithCategory } from '@/types';
 import { useCurrentLocale, useI18n } from '@/locales/client';
 import { useSession } from '@/lib/auth-client';
 import { useUserCurrency } from '@/lib/currency-utils';
@@ -73,32 +73,6 @@ export default function TransactionsPage() {
 
   const handleEditTransaction = (transaction: TransactionWithCategory) => {
     setEditingTransaction(transaction);
-  };
-
-  // Helper function to determine repeat type from transaction data
-  const getRepeatTypeFromTransaction = (transaction: TransactionWithCategory): RepeatType => {
-    // Use the stored repeatType if available
-    if (transaction.repeatType) {
-      return transaction.repeatType as RepeatType;
-    }
-
-    // Legacy fallback for transactions without repeatType
-    if (!transaction.isFixed) return 'once' as const;
-
-    if (!transaction.endDate) return 'forever' as const;
-
-    const startDate = new Date(transaction.date);
-    const endDate = new Date(transaction.endDate);
-    const diffMonths = (endDate.getFullYear() - startDate.getFullYear()) * 12 + (endDate.getMonth() - startDate.getMonth());
-
-    // Check common repeat patterns
-    if (diffMonths === 3) return '3months' as const;
-    if (diffMonths === 4) return '4months' as const;
-    if (diffMonths === 6) return '6months' as const;
-    if (diffMonths === 12) return '12months' as const;
-
-    // Default to 'until' for custom end dates
-    return 'until' as const;
   };
 
   const handleDeleteTransaction = (request: TransactionDeleteRequest) => {
@@ -179,12 +153,6 @@ export default function TransactionsPage() {
       : categories;
   const exportableCount = allTransactions.filter((tx) => tx.source !== 'projected').length;
 
-  // Annual renewals stay in the month they fall in: the dashboard counts them there, so
-  // hiding them left the list short of the month's total.
-  const monthlyTransactions = allTransactions;
-
-  // Use dedicated annual transactions data for annual tab
-  const annualTransactions = allAnnualTransactions;
 
   const monthName = (target: Date) =>
     new Intl.DateTimeFormat(locale, { month: 'long' }).format(target);
@@ -262,7 +230,7 @@ export default function TransactionsPage() {
 
         {/* Monthly Transactions Tab */}
         <TabsContent value="monthly" className="mt-0 space-y-6 md:space-y-8">
-          {isPlanned && !isLoadingTransactions && monthlyTransactions.length > 0 && (
+          {isPlanned && !isLoadingTransactions && allTransactions.length > 0 && (
             <button
               onClick={goToCurrentMonth}
               className="cursor-pointer text-xs font-medium text-primary underline-offset-2 hover:underline"
@@ -301,7 +269,7 @@ export default function TransactionsPage() {
           ) : (
             <div className="space-y-6 md:space-y-8">
               <TransactionList
-                transactions={monthlyTransactions}
+                transactions={allTransactions}
                 type="income"
                 onEdit={handleEditTransaction}
                 onDelete={handleDeleteTransaction}
@@ -313,7 +281,7 @@ export default function TransactionsPage() {
               />
 
               <TransactionList
-                transactions={monthlyTransactions}
+                transactions={allTransactions}
                 type="expense"
                 onEdit={handleEditTransaction}
                 onDelete={handleDeleteTransaction}
@@ -356,7 +324,7 @@ export default function TransactionsPage() {
             </div>
           ) : (
             <AnnualTransactionList
-              transactions={annualTransactions}
+              transactions={allAnnualTransactions}
               onEdit={handleEditTransaction}
               onDelete={handleDeleteTransaction}
               isDeleting={deleteMutation.isPending}
@@ -388,11 +356,8 @@ export default function TransactionsPage() {
             amount: Number(editingTransaction.amount),
             categoryId: editingTransaction.categoryId,
             date: new Date(editingTransaction.date),
-            isFixed: editingTransaction.isFixed,
-            isPrivate: editingTransaction.isPrivate || false,
-            dayOfMonth: new Date(editingTransaction.date).getDate(),
-            repeatType: getRepeatTypeFromTransaction(editingTransaction),
-            customEndDate: editingTransaction.endDate ? new Date(editingTransaction.endDate) : undefined,
+            isPrivate: editingTransaction.isPrivate,
+            repeatType: editingTransaction.repeatType,
             endDate: editingTransaction.endDate ? new Date(editingTransaction.endDate) : null,
           }}
           mode="edit"
