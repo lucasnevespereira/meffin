@@ -3,7 +3,7 @@ import { transactions, categories, users } from '@/lib/db/schema';
 import { eq, and, gte, lte, desc, inArray, isNotNull } from 'drizzle-orm';
 import { DEFAULT_CATEGORIES } from '@/lib/default-categories';
 import { Category } from '@/types';
-import { MonthKey, monthKey, currentMonthKey, occurrenceDate, dayOfMonth } from './keys';
+import { MonthKey, monthKey, newestLocalMonthKey, occurrenceDate, dayOfMonth } from './keys';
 import {
   Entry,
   SeriesHead,
@@ -237,7 +237,10 @@ export async function getEntries(
   to: MonthKey,
   options: EntryOptions = {}
 ): Promise<Entry[]> {
-  const current = currentMonthKey();
+  // The user's own current month must be backed by real rows, or it renders as planned and
+  // can't be edited. ponytail: for up to 14h before a month starts in UTC, it materializes
+  // early for everyone, so a same-day edit to the old month won't carry into it.
+  const current = newestLocalMonthKey();
 
   // Series rows outside the requested window still matter: they tell us which months are
   // already spoken for, so materialization and projection don't duplicate them.
@@ -328,7 +331,7 @@ export async function getRange(viewer: Viewer, from: MonthKey, to: MonthKey, opt
 
   for (const entry of entries) {
     const index = indexByKey.get(entry.monthKey);
-    if (index === undefined) continue;
+    if (index === undefined || isLegacyGenerated(entry.description)) continue;
     const type = lookup[entry.categoryId]?.type;
     if (type === 'income') buckets[index].income += entry.amount;
     else if (type === 'expense') buckets[index].expenses += entry.amount;

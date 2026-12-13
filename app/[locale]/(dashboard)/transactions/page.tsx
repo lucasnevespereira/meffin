@@ -179,10 +179,9 @@ export default function TransactionsPage() {
       : categories;
   const exportableCount = allTransactions.filter((tx) => tx.source !== 'projected').length;
 
-  // Filter transactions based on type
-  const monthlyTransactions = allTransactions.filter(transaction =>
-    transaction.repeatType !== 'annual'
-  );
+  // Annual renewals stay in the month they fall in: the dashboard counts them there, so
+  // hiding them left the list short of the month's total.
+  const monthlyTransactions = allTransactions;
 
   // Use dedicated annual transactions data for annual tab
   const annualTransactions = allAnnualTransactions;

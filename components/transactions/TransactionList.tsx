@@ -68,13 +68,14 @@ export function TransactionList({
     
     // Calculate remaining months for limited recurring transactions
     if (endDate) {
-      const diffMonths = (endDate.getFullYear() - now.getFullYear()) * 12 + (endDate.getMonth() - now.getMonth());
-      if (diffMonths <= 0) {
+      // The end month is inclusive, so a series ending this month still has one to go.
+      const remaining = (endDate.getFullYear() - now.getFullYear()) * 12 + (endDate.getMonth() - now.getMonth()) + 1;
+      if (remaining <= 0) {
         return { type: 'ended', text: t('transaction_recurring_ended') || 'Ended', icon: Clock01Icon, color: 'text-muted-foreground' };
-      } else if (diffMonths <= 12) {
-        const remainingText = diffMonths === 1 
-          ? t('transaction_recurring_last_month') || '1 month left'
-          : `${diffMonths} ${t('months') || 'months'} ${t('transaction_recurring_left') || 'left'}`;
+      } else if (remaining <= 12) {
+        const remainingText = remaining === 1
+          ? t('transaction_recurring_last_month') || 'Last month'
+          : `${remaining} ${t('months') || 'months'} ${t('transaction_recurring_left') || 'left'}`;
         return { type: 'limited', text: remainingText, icon: Clock01Icon, color: 'text-orange-600 dark:text-orange-400' };
       }
     }

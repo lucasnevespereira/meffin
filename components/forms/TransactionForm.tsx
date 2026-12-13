@@ -66,6 +66,10 @@ const fromDateInput = (value: string) => {
   const [year, month, day] = value.split('-').map(Number);
   return new Date(year, month - 1, day, 12, 0, 0, 0);
 };
+/** What goes over the wire: noon UTC on the picked calendar day. Local noon is already the
+ *  previous day in UTC from UTC+13, which moved the 1st into the previous month. */
+const toUtcNoon = (date: Date) =>
+  new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), 12));
 
 export function TransactionForm({
   isOpen,
@@ -116,7 +120,7 @@ export function TransactionForm({
       amount: 0,
       categoryId: '',
       startDate: toDateInput(new Date()),
-      repeatType: 'forever',
+      repeatType: 'once',
       customEndDate: '',
       isPrivate: false,
     },
@@ -199,10 +203,10 @@ export function TransactionForm({
       ...data,
       dayOfMonth: targetDate.getDate(),
       customEndDate: endDate ?? undefined,
-      date: targetDate,
+      date: toUtcNoon(targetDate),
       isFixed: data.repeatType !== 'once',
       repeatType: data.repeatType,
-      endDate: endDate,
+      endDate: endDate && toUtcNoon(endDate),
       isPrivate: data.isPrivate || false
     };
 
@@ -304,7 +308,7 @@ export function TransactionForm({
                                 : 'bg-rose-500/15 text-rose-700 dark:text-rose-400'
                             }`}
                           >
-                            {category.type === 'income' ? '↑ Income' : '↓ Expense'}
+                            {category.type === 'income' ? `↑ ${t('export_type_income')}` : `↓ ${t('export_type_expense')}`}
                           </Badge>
                         </div>
                       </SelectItem>
@@ -334,7 +338,7 @@ export function TransactionForm({
                   🔒 {t('transaction_private') || 'Private transaction'}
                 </Label>
                 <p className="text-xs text-muted-foreground">
-                  {t('transaction_private_description') || 'Only you can see the details of this transaction. Your partner will see "Private transaction".'}
+                  {t('transaction_private_description')}
                 </p>
               </div>
             </div>
@@ -420,7 +424,7 @@ export function TransactionForm({
                     <SelectItem value="annual">
                       <div className="flex items-center gap-2">
                         <span className="text-lg">🗓️</span>
-                        <span>Annual (yearly)</span>
+                        <span>{t('transaction_recurring_annual')}</span>
                       </div>
                     </SelectItem>
                     <SelectItem value="until">

@@ -1,7 +1,7 @@
 import {
   MonthKey,
   clampDay,
-  currentMonthKey,
+  oldestLocalMonthKey,
   dayOfMonth,
   fromKey,
   monthKey,
@@ -99,7 +99,7 @@ export function resolveOccurrenceMonth(
   existing: ExistingSchedule | null,
   submittedMonth: MonthKey,
   nextRepeatType: RepeatType,
-  currentMonth: MonthKey = currentMonthKey()
+  currentMonth: MonthKey = oldestLocalMonthKey()
 ): MonthKey {
   if (existing?.seriesId) {
     const remainsAnnual =

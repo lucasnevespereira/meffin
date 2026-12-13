@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { monthKey, clampDay, occurrenceDate, monthKeyFromDateString, dayOfMonth } from './keys';
+import { monthKey, clampDay, occurrenceDate, monthKeyFromDateString, dayOfMonth, newestLocalMonthKey, oldestLocalMonthKey } from './keys';
 import { projectSeries, missingMonths, occupiedKey, SeriesHead } from './project';
 import {
   canonicalEndDate,
@@ -37,6 +37,16 @@ function head(overrides: Partial<SeriesHead> = {}): SeriesHead {
 const occupy = (...keys: number[]) => new Set(keys.map(key => occupiedKey('series-1', key)));
 
 describe('month keys', () => {
+  it('covers every timezone around a month boundary', () => {
+    // 31 Dec 13:00 UTC: already January in UTC+14, still December in UTC-12.
+    const lateDecember = new Date(Date.UTC(2026, 11, 31, 13));
+    expect(newestLocalMonthKey(lateDecember)).toBe(monthKey(2027, 0));
+    expect(oldestLocalMonthKey(lateDecember)).toBe(monthKey(2026, 11));
+    // 1 Jan 12:00 UTC: January everywhere.
+    const earlyJanuary = new Date(Date.UTC(2027, 0, 1, 12));
+    expect(oldestLocalMonthKey(earlyJanuary)).toBe(monthKey(2027, 0));
+  });
+
   it('reads the month from either timestamp format', () => {
     expect(monthKeyFromDateString('2026-07-15T12:00:00.000Z')).toBe(JUL_2026);
     expect(monthKeyFromDateString('2026-07-15 12:00:00')).toBe(JUL_2026);
